@@ -222,7 +222,6 @@ export default function InvoiceModal({ sale, shopSettings, shopName, onClose }: 
             box-shadow: none !important;
           }
           #invoice-print-area * {
-            color: inherit !important;
             -webkit-print-color-adjust: exact !important;
             print-color-adjust: exact !important;
           }
@@ -322,83 +321,93 @@ export default function InvoiceModal({ sale, shopSettings, shopName, onClose }: 
                 </div>
               ) : null}
 
-              {/* Header */}
-              <div style={{ padding: '28px 28px 20px', borderBottom: '1px solid #f3f4f6', position: 'relative', zIndex: 10 }}>
+              {/* Header (clean branded band using accentColor) */}
+              <div
+                style={{
+                  padding: '22px 26px 18px',
+                  background: accentColor,
+                  color: '#ffffff',
+                  position: 'relative',
+                  zIndex: 10,
+                }}
+              >
                 <div style={{ display: 'flex', alignItems: 'flex-start', justifyContent: 'space-between', gap: '12px' }}>
                   <div style={{ display: 'flex', alignItems: 'center', gap: '12px' }}>
                     {logoUrl && (
                       <img
                         src={logoUrl}
                         alt={resolvedShopName}
-                        style={{ height: '40px', width: 'auto', objectFit: 'contain', borderRadius: '4px' }}
+                        style={{ height: '38px', width: 'auto', objectFit: 'contain', borderRadius: '4px', background: '#ffffff', padding: '2px' }}
                         onError={(e) => { (e.target as HTMLImageElement).style.display = 'none'; }}
                       />
                     )}
                     <div>
-                      <h2 style={{ fontSize: '18px', fontWeight: 700, color: '#111827', margin: 0, lineHeight: 1.3 }}>
+                      <h2 style={{ fontSize: '19px', fontWeight: 700, color: '#ffffff', margin: 0, lineHeight: 1.2 }}>
                         {resolvedShopName}
                       </h2>
-                      <p style={{ fontSize: '10px', textTransform: 'uppercase', letterSpacing: '0.18em', color: '#9ca3af', marginTop: '6px' }}>
-                        {isExchange ? 'Exchange Receipt' : 'Invoice'} · <span style={{ fontFamily: 'monospace', textTransform: 'none', letterSpacing: 'normal', color: '#4b5563' }}>{sale.invoiceNumber}</span>
+                      <p style={{ fontSize: '11px', color: 'rgba(255,255,255,0.85)', margin: '4px 0 0', fontFamily: 'monospace' }}>
+                        {isExchange ? 'EXCHANGE RECEIPT' : 'INVOICE'} · {sale.invoiceNumber}
                       </p>
                       {isExchange && sale.parentSale?.invoiceNumber && (
-                        <p style={{ fontSize: '11px', color: '#0f766e', marginTop: '4px', fontFamily: 'monospace' }}>
-                          Original Invoice: {sale.parentSale.invoiceNumber}
+                        <p style={{ fontSize: '10px', color: 'rgba(255,255,255,0.78)', margin: '2px 0 0', fontFamily: 'monospace' }}>
+                          Ref: {sale.parentSale.invoiceNumber}
                         </p>
                       )}
                     </div>
                   </div>
-                  {isAdvanced && (
-                    <span style={{ display: 'inline-block', verticalAlign: 'middle', lineHeight: '14px', textAlign: 'center', padding: '2px 8px', fontSize: '10px', fontWeight: 600, letterSpacing: '0.05em', background: '#f0fdf4', color: '#15803d', border: '1px solid #bbf7d0', borderRadius: '9999px' }}>
-                      ✓ VERIFIED
-                    </span>
-                  )}
+                  <div style={{ textAlign: 'right', flexShrink: 0 }}>
+                    <p style={{ fontSize: '11px', color: 'rgba(255,255,255,0.9)', margin: 0, fontWeight: 500 }}>
+                      {format(saleDate, 'dd MMM yyyy')}
+                    </p>
+                    <p style={{ fontSize: '10px', color: 'rgba(255,255,255,0.75)', margin: '2px 0 0' }}>
+                      {format(saleDate, 'h:mm a')}
+                    </p>
+                  </div>
                 </div>
-                <p style={{ fontSize: '12px', color: '#9ca3af', marginTop: '10px' }}>
-                  {format(saleDate, 'dd MMM yyyy, h:mm a')}
-                </p>
               </div>
 
-              {/* Sold To */}
-              <div style={{ padding: '18px 28px', borderBottom: '1px solid #f3f4f6', position: 'relative', zIndex: 10 }}>
-                <p style={{ fontSize: '10px', textTransform: 'uppercase', letterSpacing: '0.22em', color: '#9ca3af', marginBottom: '10px' }}>Sold To</p>
-                <div style={{ display: 'flex', alignItems: 'baseline', justifyContent: 'space-between', gap: '12px' }}>
-                  <span style={{ fontSize: '14px', fontWeight: 500, color: '#111827' }}>
-                    {sale.customer?.name ?? 'Walk-in Customer'}
-                  </span>
-                  {!sale.customer && (
-                    <span style={{ fontSize: '10px', textTransform: 'uppercase', letterSpacing: '0.1em', color: '#9ca3af' }}>Walk-in</span>
+              {/* Customer & Cashier (compact single row) */}
+              <div style={{ padding: '14px 26px', borderBottom: '1px solid #e5e7eb', background: '#f9fafb', position: 'relative', zIndex: 10 }}>
+                <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', gap: '12px' }}>
+                  <div>
+                    <p style={{ fontSize: '10px', textTransform: 'uppercase', letterSpacing: '0.14em', color: '#6b7280', margin: 0 }}>Customer</p>
+                    <p style={{ fontSize: '13px', fontWeight: 600, color: '#111827', margin: '2px 0 0' }}>
+                      {sale.customer?.name ?? 'Walk-in Customer'}
+                      {sale.customer?.phone && (
+                        <span style={{ fontSize: '11px', fontWeight: 400, fontFamily: 'monospace', color: '#6b7280', marginLeft: '8px' }}>
+                          {sale.customer.phone}
+                        </span>
+                      )}
+                    </p>
+                  </div>
+                  {sale.soldBy?.name && (
+                    <div style={{ textAlign: 'right' }}>
+                      <p style={{ fontSize: '10px', textTransform: 'uppercase', letterSpacing: '0.14em', color: '#6b7280', margin: 0 }}>Cashier</p>
+                      <p style={{ fontSize: '12px', fontWeight: 500, color: '#374151', margin: '2px 0 0' }}>{sale.soldBy.name}</p>
+                    </div>
                   )}
                 </div>
-                {sale.customer?.phone && (
-                  <p style={{ fontSize: '12px', fontFamily: 'monospace', color: '#6b7280', marginTop: '4px' }}>{sale.customer.phone}</p>
-                )}
-                {sale.soldBy?.name && (
-                  <p style={{ fontSize: '12px', color: '#9ca3af', marginTop: '6px' }}>
-                    Cashier · <span style={{ color: '#4b5563' }}>{sale.soldBy.name}</span>
-                  </p>
-                )}
               </div>
 
-              {/* Returned Items (only for exchange receipts) */}
+              {/* Returned Items (only for exchange receipts — clean minimal left rule, no heavy tint) */}
               {isExchange && exchangeReturns.length > 0 && (
-                <div style={{ padding: '16px 28px', borderBottom: '1px solid #f3f4f6', background: '#fffbeb', position: 'relative', zIndex: 10 }}>
-                  <p style={{ fontSize: '10px', textTransform: 'uppercase', letterSpacing: '0.22em', color: '#b45309', marginBottom: '10px', fontWeight: 700 }}>
-                    Returned Item(s)
+                <div style={{ padding: '14px 26px', borderBottom: '1px solid #e5e7eb', borderLeft: '3px solid #d97706', position: 'relative', zIndex: 10 }}>
+                  <p style={{ fontSize: '10px', textTransform: 'uppercase', letterSpacing: '0.16em', color: '#b45309', margin: '0 0 8px', fontWeight: 700 }}>
+                    Returned
                   </p>
                   {exchangeReturns.map((ret, idx) => (
-                    <div key={ret.id ?? idx} style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'baseline', marginBottom: idx < exchangeReturns.length - 1 ? '8px' : 0 }}>
+                    <div key={ret.id ?? idx} style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'baseline', marginBottom: idx < exchangeReturns.length - 1 ? '6px' : 0 }}>
                       <div>
                         <p style={{ fontSize: '13px', fontWeight: 600, color: '#111827', margin: 0 }}>
                           {ret.inventoryUnit?.product?.name ?? 'Returned Item'}
                         </p>
                         {ret.inventoryUnit?.serialNumber && (
-                          <p style={{ fontSize: '11px', fontFamily: 'monospace', color: '#92400e', margin: '2px 0 0' }}>
-                            SN · {ret.inventoryUnit.serialNumber}
+                          <p style={{ fontSize: '11px', fontFamily: 'monospace', color: '#6b7280', margin: '1px 0 0' }}>
+                            SN: {ret.inventoryUnit.serialNumber}
                           </p>
                         )}
                       </div>
-                      <span style={{ fontSize: '13px', fontWeight: 600, color: '#b45309', fontVariantNumeric: 'tabular-nums' }}>
+                      <span style={{ fontSize: '13px', fontWeight: 600, color: '#b45309', fontVariantNumeric: 'tabular-nums', whiteSpace: 'nowrap' }}>
                         − {formatCurrency(Number(ret.refundAmount ?? 0))}
                       </span>
                     </div>
@@ -407,9 +416,9 @@ export default function InvoiceModal({ sale, shopSettings, shopName, onClose }: 
               )}
 
               {/* Items */}
-              <div style={{ padding: '18px 28px', borderBottom: '1px solid #f3f4f6', position: 'relative', zIndex: 10 }}>
-                <p style={{ fontSize: '10px', textTransform: 'uppercase', letterSpacing: '0.22em', color: '#9ca3af', marginBottom: '14px' }}>
-                  {isExchange ? 'New Replacement Item(s)' : 'Items'}
+              <div style={{ padding: '16px 26px', borderBottom: '1px solid #e5e7eb', position: 'relative', zIndex: 10 }}>
+                <p style={{ fontSize: '10px', textTransform: 'uppercase', letterSpacing: '0.16em', color: '#6b7280', margin: '0 0 10px', fontWeight: 700 }}>
+                  {isExchange ? 'Replacement Item(s)' : 'Items'}
                 </p>
                 <div>
                   {sale.items.map((item, idx) => {
@@ -473,38 +482,38 @@ export default function InvoiceModal({ sale, shopSettings, shopName, onClose }: 
                     <span style={{ color: '#15803d', fontVariantNumeric: 'tabular-nums' }}>+ {formatCurrency(Number(sale.additionalCharges))}</span>
                   </div>
                 )}
-                {sale.description && (
-                  <p style={{ fontSize: '12px', color: '#9ca3af', fontStyle: 'italic', marginTop: '4px' }}>
+                {!isExchange && sale.description && (
+                  <p style={{ fontSize: '12px', color: '#6b7280', fontStyle: 'italic', marginTop: '4px' }}>
                     Note: {sale.description}
                   </p>
                 )}
-                <div style={{ height: '1px', background: '#e5e7eb', margin: '12px 0' }} />
+                <div style={{ height: '1px', background: '#e5e7eb', margin: '10px 0' }} />
                 <div style={{ display: 'flex', alignItems: 'baseline', justifyContent: 'space-between' }}>
-                  <span style={{ fontSize: '10px', textTransform: 'uppercase', letterSpacing: '0.22em', color: '#6b7280' }}>
-                    {isExchange ? 'New Item(s) Total' : 'Total'}
+                  <span style={{ fontSize: '11px', textTransform: 'uppercase', letterSpacing: '0.14em', color: '#4b5563', fontWeight: 600 }}>
+                    {isExchange ? 'Replacement Total' : 'Total'}
                   </span>
-                  <span style={{ fontSize: '22px', fontWeight: 700, color: '#111827', fontVariantNumeric: 'tabular-nums' }}>
+                  <span style={{ fontSize: isExchange ? '16px' : '21px', fontWeight: 700, color: '#111827', fontVariantNumeric: 'tabular-nums' }}>
                     {formatCurrency(total)}
                   </span>
                 </div>
                 {isExchange && (
                   <>
-                    <div style={{ display: 'flex', justifyContent: 'space-between', fontSize: '13px', marginTop: '8px' }}>
-                      <span style={{ color: '#b45309' }}>Returned Credit</span>
-                      <span style={{ color: '#b45309', fontVariantNumeric: 'tabular-nums' }}>− {formatCurrency(exchangeReturnVal)}</span>
+                    <div style={{ display: 'flex', justifyContent: 'space-between', fontSize: '13px', marginTop: '6px' }}>
+                      <span style={{ color: '#6b7280' }}>Returned Credit</span>
+                      <span style={{ color: '#b45309', fontWeight: 600, fontVariantNumeric: 'tabular-nums' }}>− {formatCurrency(exchangeReturnVal)}</span>
                     </div>
-                    <div style={{ height: '1px', background: '#e5e7eb', margin: '10px 0' }} />
+                    <div style={{ height: '1px', background: '#d1d5db', margin: '10px 0' }} />
                     <div style={{ display: 'flex', alignItems: 'baseline', justifyContent: 'space-between' }}>
-                      <span style={{ fontSize: '10px', textTransform: 'uppercase', letterSpacing: '0.2em', fontWeight: 700, color: exchangeNet > 0 ? '#15803d' : exchangeNet < 0 ? '#dc2626' : '#374151' }}>
-                        {exchangeNet > 0 ? 'Balance Paid by Customer' : exchangeNet < 0 ? 'Refunded to Customer' : 'Even Exchange'}
+                      <span style={{ fontSize: '11px', textTransform: 'uppercase', letterSpacing: '0.14em', fontWeight: 700, color: '#111827' }}>
+                        {exchangeNet > 0 ? 'Balance Paid' : exchangeNet < 0 ? 'Refunded' : 'Balance'}
                       </span>
-                      <span style={{ fontSize: '20px', fontWeight: 700, fontVariantNumeric: 'tabular-nums', color: exchangeNet > 0 ? '#15803d' : exchangeNet < 0 ? '#dc2626' : '#111827' }}>
+                      <span style={{ fontSize: '21px', fontWeight: 700, fontVariantNumeric: 'tabular-nums', color: exchangeNet > 0 ? '#15803d' : exchangeNet < 0 ? '#b91c1c' : '#111827' }}>
                         {exchangeNet > 0 ? '+ ' : exchangeNet < 0 ? '− ' : ''}{formatCurrency(Math.abs(exchangeNet))}
                       </span>
                     </div>
-                    {sale.exchangeDescription && (
-                      <p style={{ fontSize: '12px', color: '#6b7280', fontStyle: 'italic', marginTop: '6px' }}>
-                        Exchange Note: {sale.exchangeDescription}
+                    {(sale.exchangeDescription || sale.description) && (
+                      <p style={{ fontSize: '11px', color: '#6b7280', marginTop: '8px' }}>
+                        Note: {sale.exchangeDescription || sale.description}
                       </p>
                     )}
                   </>
