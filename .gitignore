@@ -59,7 +59,16 @@ credentials/
 # ── Archives & junk ───────────────────────────────────────────────────────────
 *.zip
 *.tar.gz
+*.tgz
 pas
+
+# ── Database Backups & VM Snapshots (NEVER commit) ────────────────────────────
+vm_*/
+*.dump
+*.sql
+*.bak
+*.techbill
+!ClinicFlow/database/schema.sql
 
 # ── Test coverage ─────────────────────────────────────────────────────────────
 coverage/
