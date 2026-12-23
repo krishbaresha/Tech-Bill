@@ -83,6 +83,7 @@ A multi-tenant Software-as-a-Service (SaaS) Point-of-Sale (POS), serial/IMEI inv
   * **Process Manager**: PM2 (`electrotrack-backend`)
   * **Reverse Proxy & SSL**: Caddy (automatic Let's Encrypt HTTPS for `https://api.techbill.app` and `https://demo-api.techbill.app`)
   * **PostgreSQL**: Local PostgreSQL (`techbill_db` for production, `techbill_demo_db` for isolated demo)
+* **Backups & Git Safety**: VM backup directories (`vm_*/`), database dumps (`*.dump`, `*.sql`, `*.bak`, `*.tgz`), and `.techbill` snapshots are ignored in `.gitignore` and must never be committed.
 
 ---
 
