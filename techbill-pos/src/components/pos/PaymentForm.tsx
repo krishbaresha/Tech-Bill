@@ -80,6 +80,7 @@ export default function PaymentForm({
     },
   });
   const [activeAddOns, setActiveAddOns] = useState<string[]>([]);
+  const [cashTendered, setCashTendered] = useState<string>('');
 
   const handleToggleAddOn = (addOn: { name: string; amount: number; enabled: boolean }) => {
     const currentCharges = Number(getValues('additionalCharges') || 0);
@@ -113,6 +114,7 @@ export default function PaymentForm({
   const delivery = watch('deliveryCharge') ?? 0;
   const advance = watch('advanceAmount') ?? 0;
   const additionalCharges = watch('additionalCharges') ?? 0;
+  const paymentMethod = watch('paymentMethod');
 
   useEffect(() => {
     setStoredDiscount(Number(discount) || 0);
@@ -124,6 +126,8 @@ export default function PaymentForm({
   const subtotal = items.reduce((s, i) => s + i.sellingPrice, 0);
   const total = Math.max(0, subtotal - Number(discount) + (isOnlineOrder ? Number(delivery) : 0) + Number(additionalCharges));
   const codAmount = Math.max(0, total - (isOnlineOrder ? Number(advance) : 0));
+  const tenderedNum = Number(cashTendered) || 0;
+  const cashChange = Math.max(0, tenderedNum - total);
 
   const onSubmit = async (data: FormData) => {
     setSubmitError(null);
@@ -321,6 +325,51 @@ export default function PaymentForm({
             <span className="tabular-nums text-stitch-tertiary font-space">{formatPKR(isOnlineOrder ? codAmount : total)}</span>
           </div>
         </div>
+
+        {!isOnlineOrder && paymentMethod === 'cash' && (
+          <div className="rounded-lg border border-white/10 bg-white/[0.02] p-3 space-y-2">
+            <div className="flex items-center justify-between gap-2">
+              <label className="text-[10px] font-bold text-stitch-on-surface-variant uppercase tracking-wider">Cash Received (₨)</label>
+              <div className="flex gap-1">
+                <button
+                  type="button"
+                  onClick={() => setCashTendered(String(total))}
+                  className="px-2 py-0.5 rounded bg-white/5 hover:bg-white/10 border border-white/10 text-[10px] font-semibold text-stitch-primary"
+                >
+                  Exact
+                </button>
+                {[1000, 5000, 10000].map((amt) => (
+                  <button
+                    key={amt}
+                    type="button"
+                    onClick={() => setCashTendered(String((Number(cashTendered) || 0) + amt))}
+                    className="px-2 py-0.5 rounded bg-white/5 hover:bg-white/10 border border-white/10 text-[10px] font-semibold text-stitch-on-surface-variant hover:text-white tabular-nums"
+                  >
+                    +{(amt / 1000)}k
+                  </button>
+                ))}
+              </div>
+            </div>
+            <div className="flex items-center gap-3">
+              <input
+                type="number"
+                min={0}
+                value={cashTendered}
+                onChange={(e) => setCashTendered(e.target.value)}
+                placeholder={String(total)}
+                className={`${inputCls} tabular-nums`}
+              />
+              {tenderedNum > 0 && (
+                <div className="shrink-0 text-right">
+                  <p className="text-[10px] uppercase tracking-wider text-stitch-on-surface-variant">Change</p>
+                  <p className={`text-sm font-bold tabular-nums font-space ${tenderedNum >= total ? 'text-emerald-400' : 'text-amber-400'}`}>
+                    {tenderedNum >= total ? formatPKR(cashChange) : `Due ${formatPKR(total - tenderedNum)}`}
+                  </p>
+                </div>
+              )}
+            </div>
+          </div>
+        )}
 
         {submitError && (
           <p className="text-xs text-amber-400 flex items-center gap-1.5">
