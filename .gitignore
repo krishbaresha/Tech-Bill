@@ -68,7 +68,9 @@ vm_*/
 *.sql
 *.bak
 *.techbill
-!ClinicFlow/database/schema.sql
+
+# ── Separate Nested Projects ──────────────────────────────────────────────────
+ClinicFlow/
 
 # ── Test coverage ─────────────────────────────────────────────────────────────
 coverage/
