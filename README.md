@@ -1,203 +1,169 @@
-# TechBill — Enterprise ERP & Invoice Management SaaS
+# TechBill — Enterprise POS, Inventory & ERP SaaS
 
-[![Production Deploy](https://img.shields.io/badge/Deploy-Production-success.svg?style=flat-square)](https://techbill.app)
-[![API Health](https://img.shields.io/badge/API-Healthy-brightgreen.svg?style=flat-square)](https://techbill.app/health)
+[![Production Frontend](https://img.shields.io/badge/Frontend-techbill.app-success.svg?style=flat-square)](https://techbill.app)
+[![API Health](https://img.shields.io/badge/API-api.techbill.app-brightgreen.svg?style=flat-square)](https://api.techbill.app/health)
 [![License](https://img.shields.io/badge/License-MIT-blue.svg?style=flat-square)](LICENSE)
-[![Uptime](https://img.shields.io/badge/Uptime-99.98%25-success.svg?style=flat-square)](https://techbill.app)
 
-A high-scale, multi-tenant Software-as-a-Service (SaaS) Enterprise Resource Planning (ERP) and Invoice Management System designed for industrial-grade retail performance. TechBill features serial-number-level inventory tracking, warranty management, Cash Reconciliation audits, real-time Socket.IO synchronization, and Llama-powered AI analytics.
+A multi-tenant Software-as-a-Service (SaaS) Point-of-Sale (POS), serial/IMEI inventory, and financial management platform built for mobile and electronics retailers. Supports web/PWA (`techbill.app` & `*.techbill.app`), offline queuing, real-time Socket.IO updates, and Tauri 2 desktop builds.
 
 ---
 
 ## Table of Contents
 
-*   [System Components](#system-components)
-*   [Tech Stack](#tech-stack)
-*   [Key Enterprise Features](#key-enterprise-features)
-*   [Getting Started (Local & Production)](#getting-started-local--production)
-*   [Environment Variables](#environment-variables)
-*   [Database Architecture](#database-architecture)
-*   [Verification & Health Checks](#verification--health-checks)
-*   [License](#license)
+* [System Components](#system-components)
+* [Tech Stack](#tech-stack)
+* [Key Features](#key-features)
+* [Hosting & Deployment](#hosting--deployment)
+* [Getting Started (Local Development)](#getting-started-local-development)
+* [Environment Variables](#environment-variables)
+* [Database Architecture](#database-architecture)
+* [Verification & Health Checks](#verification--health-checks)
+* [License](#license)
 
 ---
 
 ## System Components
 
-The codebase is organized into two primary project directories:
-*   **[`techbill-api`](file:///d:/Tech-Bill/techbill-api/)** — NestJS REST & WebSocket API, integrated with Prisma ORM and PostgreSQL (Supabase).
-*   **[`techbill-pos`](file:///d:/Tech-Bill/techbill-pos/)** — React + Vite Single Page Application (SPA) designed as the modern desktop/POS client.
+* **[`techbill-api`](./techbill-api/)** — NestJS 11 REST & WebSocket API with Prisma 5 ORM and PostgreSQL.
+* **[`techbill-pos`](./techbill-pos/)** — React 18 + Vite SPA/PWA + Tauri 2 desktop client.
 
 ---
 
 ## Tech Stack
 
-### Backend API
-*   **Framework**: NestJS 11
-*   **Runtime**: Node.js 20
-*   **Database Access**: Prisma 5 ORM
-*   **Primary Database**: PostgreSQL (Supabase with Session Pooler)
-*   **Cache & Key-Value Store**: Redis via `ioredis` (with in-memory fallback)
-*   **Real-time Layer**: Socket.IO WebSockets Gateway
-*   **Mailing Engine**: Nodemailer (configured for Resend SMTP)
-*   **AI Engine**: Groq SDK (`llama-3.3-70b-versatile`)
-*   **Security & Guard Rails**: Helmet, Throttler rate limiting, Cookie Parser, Class Validator
+### Backend API (`techbill-api`)
+* **Framework**: NestJS 11 (Node.js 22 LTS in production, 20+ supported)
+* **ORM & Database**: Prisma 5 + PostgreSQL (local PostgreSQL on VM)
+* **Real-Time**: Socket.IO WebSockets Gateway (`EventsGateway`)
+* **Email / OTP**: Nodemailer (`smtp.resend.com`, SSL port 465)
+* **Licensing & Security**: `@noble/ed25519` signed offline licenses, Helmet, `@nestjs/throttler`, `cookie-parser`, `class-validator`, `bcrypt`
+* **AI Analytics**: Groq SDK
 
-### Frontend client
-*   **Framework**: React 18 + Vite
-*   **State Management**: Zustand (persisted stores for authorization and checkout cart)
-*   **CSS Style Core**: Tailwind CSS v3 + custom dark theme design tokens ("Stitch")
-*   **Micro-animations**: GreenSock Animation Platform (GSAP 3)
-*   **Offline Data Store**: Dexie.js (IndexedDB cache for offline resilience)
-*   **Web Workers & PWA**: `vite-plugin-pwa`
+### Frontend Client (`techbill-pos`)
+* **Framework**: React 18 + TypeScript + Vite 5
+* **Desktop**: Tauri 2 (`@tauri-apps/api`)
+* **State & Forms**: Zustand, React Hook Form + Zod
+* **UI & Charts**: Tailwind CSS ("Stitch" dark theme), Lucide Icons, Recharts, Framer Motion, GSAP 3
+* **Offline & PWA**: Dexie.js (IndexedDB offline sale queue) + `vite-plugin-pwa`
+* **Testing**: Vitest + Testing Library, Playwright
 
 ---
 
-## Key Enterprise Features
+## Key Features
 
-### 1. Robust Multi-Tenancy & Data Isolation
-*   Logical data separation at database layer scoped via `tenantId` indexes.
-*   Security guards (`TenantGuard`) ensuring that no tenant can read or write cross-boundary data.
-*   Platform management dashboard to register, activate, suspend, or cancel tenant access.
+### 1. Multi-Tenancy & Subdomain Routing
+* Strict `tenantId` isolation enforced across API guards (`TenantGuard`, `TenantActiveGuard`, `FeatureGuard`) and Prisma queries.
+* Wildcard tenant subdomains (`*.techbill.app`) and Platform Admin console for managing tenants, plans, feature overrides, and Ed25519 desktop licenses.
 
-### 2. High-Performance Point of Sale (POS)
-*   Universal fuzzy autocomplete searching over product names, brands, categories, and serial numbers.
-*   IMEI & Serial Number tracking (specific device matching during checkout).
-*   Owner OTP-auth gates for cart checkouts with discount amounts exceeding set limits.
+### 2. High-Speed Point of Sale (POS)
+* Universal search across product names, brands, categories, and serial/IMEI numbers.
+* Grouped Cart item cards with single-line serial chips (`+N more` expansion), duplicate-serial protection, and inline `Clear all` confirmation.
+* Slide-over Checkout drawer (`F9` shortcut) with Online Order support, quick add-ons, owner invoice date override, and a Cash Received / Change calculator.
+* Responsive bottom Cart drawer below `1024px`.
 
-### 3. Inventory & Goods Received Notes (GRN)
-*   Advanced stock status tracking (`in_stock`, `sold`, `return_pending`, `returned`, `damaged`, `reserved`).
-*   Bulk catalog and unit receiving using GRN workflows with supplier assignments.
-*   Automatic dead-stock and low-stock detection.
+### 3. Inventory, GRN & Returns Fraud Control
+* Unit-level serial/IMEI tracking (`in_stock`, `sold`, `return_pending`, `returned`, `damaged`, `reserved`).
+* Goods Received Notes (GRN), Purchase Orders, Supplier Khata, and low-stock / dead-stock detection.
+* Structured return workflow with configurable repeat-return fraud detection.
 
-### 4. Returns & Fraud Control
-*   Structured return lifecycle (pending → review → approve/reject).
-*   Automatic suspicious flag triggered if the same customer initiates multiple returns within a configured timeframe.
-*   Return analytics detailing product risk levels and return reason distributions.
+### 4. Restore Points & Verified Email Backup
+* Encrypted, Gzip-compressed `.techbill` snapshots signed with HMAC-SHA256 (`GET /restore-point/download`, `POST /restore-point/apply`).
+* 6-digit OTP email verification (`POST /restore-point/email/send-code` & `verify-code`) to permanently connect a real shopkeeper inbox (e.g. Gmail) for manual and automated 24-hour backups.
 
-### 5. Automated AI Summaries
-*   Groq-powered analytical summary generation, compiling daily sales performance metrics into simple executive logs.
-
-### 6. PWA & Offline Sales
-*   IndexedDB caching for offline retail operations, automatically queueing transactions and syncing to the Supabase PostgreSQL database when connection is restored.
+### 5. Real-Time Notifications & Offline Sync
+* Live Socket.IO notifications with `All` / `Unread` filter tabs, `Mark all read`, individual dismiss (`DELETE /notifications/:id`), and `Clear all` (`DELETE /notifications/clear`).
+* Offline sales queue in IndexedDB (`Dexie`) with automatic sync (`/sync/push`, `/sync/pull`).
 
 ---
 
-## Getting Started (Local & Production)
+## Hosting & Deployment
+
+* **Frontend**: Vercel (`https://techbill.app` + `*.techbill.app`, auto-deploys from `origin/master`).
+* **Backend & Database**: Oracle Cloud Always Free (`ap-hyderabad-1`, Ubuntu 22.04 LTS)
+  * **Process Manager**: PM2 (`electrotrack-backend`)
+  * **Reverse Proxy & SSL**: Caddy (automatic Let's Encrypt HTTPS for `https://api.techbill.app` and `https://demo-api.techbill.app`)
+  * **PostgreSQL**: Local PostgreSQL (`techbill_db` for production, `techbill_demo_db` for isolated demo)
+
+---
+
+## Getting Started (Local Development)
 
 ### Prerequisites
-*   Node.js 20+
-*   **Database Options**: Either a Supabase Cloud PostgreSQL database OR the production Azure VM PostgreSQL database (which requires running the local SSH tunnel).
-*   Redis server (optional, falling back to local memory without it)
+* Node.js 20+ (22 LTS recommended)
+* PostgreSQL 14+
 
 ### 1. Installation
-Clone the repository and install dependency bundles for both application directories:
 ```bash
 git clone https://github.com/krishbaresha/Tech-Bill.git
 cd Tech-Bill
 
-# Install root & developer scripting dependencies
-npm install
-
-# Install backend dependencies
+# Backend dependencies
 cd techbill-api && npm install
 
-# Install frontend dependencies
+# Frontend dependencies
 cd ../techbill-pos && npm install
 ```
 
-### 2. Database Selection & Configuration
-Before starting local services, configure your database target in `techbill-api/.env` (see [Environment Variables](#environment-variables)):
-
-*   **Option A: Azure VM Database (Recommended)**
-    To connect to the live VM database, run the SSH port-forwarding tunnel in a separate terminal:
-    ```bash
-    node scratch/tunnel.js
-    ```
-    Keep this terminal open, and ensure the `.env` has the VM connection uncommented.
-    
-*   **Option B: Supabase Cloud Database**
-    Ensure the Supabase connection strings are uncommented in `techbill-api/.env`.
-
-Run migrations and seed baseline data:
+### 2. Database Setup & Seeding
+Configure `techbill-api/.env` (see [Environment Variables](#environment-variables)), then sync the schema and seed demo tenants:
 ```bash
 cd techbill-api
-npx prisma migrate dev
+npx prisma db push
 npx prisma db seed
 ```
 
-### 3. Running the Services
-
-#### Local Development
+### 3. Running Locally
 ```bash
-# Terminal 1: Start Backend (runs on http://localhost:3000)
+# Terminal 1: Backend API (http://localhost:3000)
 cd techbill-api && npm run start:dev
 
-# Terminal 2: Start Frontend client (runs on http://localhost:5173)
+# Terminal 2: Frontend POS (http://localhost:5173)
 cd techbill-pos && npm run dev
 ```
 
-#### Production Builds
-To compile production-optimized builds:
+### 4. Production Builds
 ```bash
-# Backend compilation
 cd techbill-api && npm run build
-
-# Frontend compilation
-cd techbill-pos && npm run build
+cd ../techbill-pos && npm run build
 ```
 
 ---
 
 ## Environment Variables
 
-### Backend Configuration (`techbill-api/.env`)
-# Database Connections (Uncomment one option)
-# Option A: VM Database via SSH Tunnel (Requires 'node scratch/tunnel.js' active)
-DATABASE_URL="postgresql://techbill_admin:<your_password>@localhost:5432/techbill_db?schema=public"
-DIRECT_URL="postgresql://techbill_admin:<your_password>@localhost:5432/techbill_db?schema=public"
+### Backend (`techbill-api/.env`)
+```env
+PORT="3000"
+NODE_ENV="development"
+FRONTEND_URL="http://localhost:5173"
+ALLOWED_ORIGINS="http://localhost:5173,https://techbill.app"
 
-# Option B: Supabase Cloud PostgreSQL
-# DATABASE_URL="postgresql://postgres.[ref]:[pwd]@aws-1-ap-southeast-2.pooler.supabase.com:6543/postgres?pgbouncer=true&connection_limit=2"
-# DIRECT_URL="postgresql://postgres.[ref]:[pwd]@aws-1-ap-southeast-2.pooler.supabase.com:5432/postgres"
+DATABASE_URL="postgresql://<user>:<password>@localhost:5432/techbill_db?schema=public"
+DIRECT_URL="postgresql://<user>:<password>@localhost:5432/techbill_db?schema=public"
 
-# JWT Signatures
-JWT_SECRET="long-secure-random-string"
+JWT_SECRET="<random-64-char-hex>"
+JWT_REFRESH_SECRET="<random-64-char-hex>"
 JWT_ACCESS_EXPIRES_IN="15m"
-JWT_REFRESH_SECRET="another-secure-random-string"
 JWT_REFRESH_EXPIRES_IN="7d"
 JWT_OTP_EXPIRES_IN="2m"
 
-# OTP Security
 OTP_TTL_SECONDS="300"
 OTP_LENGTH="6"
-# Set to 'true' in development to dump OTPs directly to terminal logs
-OTP_LOG_TO_CONSOLE="false"
+BCRYPT_ROUNDS="12"
+LICENSE_SIGNING_PRIVATE_KEY="<ed25519-private-key-hex>"
 
-# Resend SMTP Transport
 SMTP_HOST="smtp.resend.com"
 SMTP_PORT="465"
 SMTP_SECURE="true"
 SMTP_USER="resend"
-SMTP_PASS="re_your_secret_resend_api_key"
-SMTP_FROM="noreply@techbill.app"
-
-# Redis Cache URI
-REDIS_URL="redis://localhost:6379"
-
-# AI Core
-GROQ_API_KEY="gsk_your_groq_key"
-
-# App Globals
-NODE_ENV="production"
-PORT="3000"
-ALLOWED_ORIGINS="https://techbill.app,https://*.techbill.app"
-BCRYPT_ROUNDS="12"
+SMTP_PASS="<resend-api-key>"
+SMTP_FROM="TechBill Vault <noreply@techbill.app>"
 ```
 
-### Frontend Configuration (`techbill-pos/.env`)
+### Frontend (`techbill-pos/.env`)
 ```env
 VITE_API_URL="https://api.techbill.app"
+VITE_WS_URL="https://api.techbill.app"
 ```
 
 ---
@@ -207,37 +173,35 @@ VITE_API_URL="https://api.techbill.app"
 ```
 Tenant
   ├── User[] (role-based permissions)
-  ├── Product[] (catalog specs)
-  │     └── InventoryUnit[] (IMEI/Serial, conditions, cost)
-  │           └── SaleItem
-  │           └── Return
-  ├── Sale[] (customer receipts)
-  ├── Return[] (reversals and fraud checking)
-  └── ShopSettings (discounts thresholds, invoice watermarks)
+  ├── Product[] (catalog & specs)
+  │     └── InventoryUnit[] (IMEI/Serial, condition, cost, selling price)
+  │           ├── SaleItem[]
+  │           └── Return[]
+  ├── Sale[] (online & offline invoices)
+  ├── Notification[] (real-time alerts)
+  └── ShopSettings (discount thresholds, invoice branding, verified autoBackupEmail)
 ```
 
 ---
 
 ## Verification & Health Checks
 
-### API Health Status
-The backend service includes a standardized health check endpoint.
-*   **Endpoint**: `GET /health`
-*   **Response Payload**:
-    ```json
-    {
-      "status": "ok",
-      "uptime": 1245.82,
-      "timestamp": "2026-07-08T09:18:00.000Z"
-    }
-    ```
-
-### Compilation Sanity Checks
-Ensure the projects compile and bundle cleanly by running:
-```bash
-cd techbill-api && npm run build
-cd ../techbill-pos && npm run build
-```
+* **API Health**: `GET https://api.techbill.app/health`
+  ```json
+  {
+    "status": "ok",
+    "uptime": 1245.82,
+    "timestamp": "2026-12-23T12:00:00.000Z"
+  }
+  ```
+* **Frontend Unit Tests**:
+  ```bash
+  cd techbill-pos && npm test
+  ```
+* **Backend Tests**:
+  ```bash
+  cd techbill-api && npm test
+  ```
 
 ---
 

@@ -1,109 +1,95 @@
-# TechBill Backend API Service (`techbill-api`)
+# TechBill Backend API (`techbill-api`)
 
-This directory contains the NestJS-based backend REST API and WebSocket Gateway for **TechBill**, a high-scale multi-tenant Enterprise Resource Planning (ERP) and Invoice Management SaaS.
+NestJS 11 REST API and Socket.IO WebSocket server for **TechBill**, a multi-tenant POS, serial/IMEI inventory, and ERP SaaS platform.
 
 ---
 
-## Technical Stack & Infrastructure
-*   **Application Framework**: NestJS 11
-*   **Database Client**: Prisma 5 ORM
-*   **Database Target**: PostgreSQL (Supabase with connection poolers)
-*   **Caching & Queue Layer**: Redis via `ioredis`
-*   **Real-time Layer**: Socket.IO WebSockets Server
-*   **Mailing Transport**: Nodemailer (Resend SMTP configuration)
-*   **AI Integration**: Groq SDK (`llama-3.3-70b-versatile` model)
+## Tech Stack
+* **Framework**: NestJS 11 (Node.js 22 LTS in production, 20+ supported)
+* **ORM & Database**: Prisma 5 + PostgreSQL
+* **Real-Time**: Socket.IO (`EventsGateway`)
+* **Email / OTP**: Nodemailer (Resend SMTP `smtp.resend.com:465`)
+* **Security & Licensing**: `@noble/ed25519`, Helmet, `@nestjs/throttler`, `cookie-parser`, `class-validator`, `bcrypt`
+* **AI**: Groq SDK
 
 ---
 
 ## Prerequisites
-*   Node.js 20+
-*   NPM 10+
-*   PostgreSQL DB
-*   Redis server (optional; falls back to an in-memory database store if `REDIS_URL` is omitted)
+* Node.js 20+
+* npm 10+
+* PostgreSQL 14+
 
 ---
 
-## Project Setup
+## Local Setup
 
-### 1. Installation
-Install project dependencies:
+### 1. Install Dependencies
 ```bash
 npm install
 ```
 
-### 2. Configuration
-Create a `.env` file in this directory based on the `.env.example` file:
-```bash
-cp ../.env.example .env
-```
-Fill out the parameters (JWT secrets, Resend API key, and Groq Cloud key). 
+### 2. Configure `.env`
+Copy `../.env.example` or create `.env` in `techbill-api/` with your PostgreSQL `DATABASE_URL` / `DIRECT_URL`, JWT secrets, `LICENSE_SIGNING_PRIVATE_KEY`, and `SMTP_*` credentials.
 
-#### Database Setup Options:
-*   **Option A: Production VM Database (via SSH Tunnel)**
-    To connect to the database on the Azure VM, you must first start the SSH tunnel in a separate terminal from the root folder:
-    ```bash
-    node ../scratch/tunnel.js
-    ```
-    Keep the tunnel active, and make sure Option A is uncommented in `techbill-api/.env`.
-    
-*   **Option B: Supabase Cloud Database**
-    If using Supabase, make sure Option B connection strings are uncommented in `techbill-api/.env`.
-
-### 3. Database Migration
-Apply the Prisma schema migrations to your database:
+### 3. Sync Schema & Seed Demo Data
 ```bash
-npx prisma migrate dev
-```
-
-### 4. Database Seeding
-Populate initial tables with standard tenant environments, product listings, and administrative accounts:
-```bash
+npx prisma generate
+npx prisma db push
 npm run db:seed
 ```
 
 ---
 
-## Execution Command Registry
+## Scripts
 
 ```bash
-# Start backend in development mode (watch mode)
+# Development (watch mode)
 npm run start:dev
 
-# Start backend in debug mode
+# Debug mode
 npm run start:debug
 
-# Build the project for production
+# Production build
 npm run build
 
-# Start the compiled production service
+# Run compiled production server
 npm run start:prod
 ```
 
 ---
 
-## Testing Workflows
+## Testing
 
 ```bash
-# Execute Jest unit tests
+# Unit tests
 npm run test
 
-# Execute e2e integration tests
+# End-to-end tests
 npm run test:e2e
 
-# Execute code test coverage report
+# Coverage report
 npm run test:cov
 ```
 
 ---
 
-## System Health & Verification
-*   **Endpoint**: `GET /health`
-*   **Objective**: Confirm database accessibility, current server uptime, and configuration health.
-*   **Sample Payload**:
-    ```json
-    {
-      "status": "ok",
-      "uptime": 612.4,
-      "timestamp": "2026-07-08T09:18:00.000Z"
-    }
-    ```
+## Key Modules
+* `auth` — JWT + HttpOnly refresh cookies, OTP verification
+* `tenants`, `features`, `license`, `devices` — Multi-tenant isolation, feature gating, Ed25519 desktop licenses
+* `inventory`, `suppliers`, `sales`, `returns`, `credit`, `expenses`, `reports` — Serial/IMEI stock, GRN, POS & online orders, accrual/cash reporting
+* `restore-point` — `.techbill` Gzip/HMAC snapshots, 6-digit OTP backup email verification (`/restore-point/email/send-code` & `verify-code`), and 24h automated backup cron
+* `notifications` — User alerts (`GET /notifications`, `PATCH /notifications/read-all`, `DELETE /notifications/clear`, `DELETE /notifications/:id`)
+* `sync` — Offline desktop/PWA push & pull synchronization
+
+---
+
+## Health Check
+* **Endpoint**: `GET /health`
+* **Sample Response**:
+  ```json
+  {
+    "status": "ok",
+    "uptime": 612.4,
+    "timestamp": "2026-12-23T12:00:00.000Z"
+  }
+  ```
