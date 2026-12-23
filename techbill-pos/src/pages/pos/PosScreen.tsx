@@ -58,6 +58,7 @@ export default function PosScreen() {
   const [mobileCartOpen, setMobileCartOpen] = useState(false);
   const [checkoutOpen, setCheckoutOpen] = useState(false);
   const [confirmClear, setConfirmClear] = useState(false);
+  const [hideOutOfStock, setHideOutOfStock] = useState(true);
 
   const items = useCartStore((s) => s.items);
   const discountAmount = useCartStore((s) => s.discountAmount);
@@ -79,6 +80,22 @@ export default function PosScreen() {
       setMobileCartOpen(false);
     }
   }, [items.length]);
+
+  // F9 opens Checkout drawer, Escape closes drawers
+  useEffect(() => {
+    const onKeyDown = (e: KeyboardEvent) => {
+      if (e.key === 'F9' && items.length > 0 && !completedSale && !viewingProduct) {
+        e.preventDefault();
+        setMobileCartOpen(false);
+        setCheckoutOpen(true);
+      } else if (e.key === 'Escape') {
+        if (checkoutOpen) setCheckoutOpen(false);
+        else if (mobileCartOpen) setMobileCartOpen(false);
+      }
+    };
+    window.addEventListener('keydown', onKeyDown);
+    return () => window.removeEventListener('keydown', onKeyDown);
+  }, [items.length, completedSale, viewingProduct, checkoutOpen, mobileCartOpen]);
 
   const statsRef = useRef<HTMLDivElement>(null);
   const pillsRef = useRef<HTMLDivElement>(null);
@@ -348,15 +365,15 @@ export default function PosScreen() {
 
           {/* Notifications handled globally via ToastContainer */}
 
-          {/* Stats Row */}
+          {/* Compact Stats Strip */}
           {dashboardLoading ? (
             <StatsSkeleton />
           ) : (
-            <div ref={statsRef} className="grid grid-cols-2 sm:grid-cols-4 gap-3">
-              <StatCard icon={<Package size={15} />} label="In Stock" value={dashboard?.stats.totalInStock ?? 0} accent="blue" loading={false} />
-              <StatCard icon={<AlertTriangle size={15} />} label="Low Stock" value={dashboard?.stats.totalLowStock ?? 0} accent={dashboard && dashboard.stats.totalLowStock > 0 ? 'red' : 'green'} loading={false} />
-              <StatCard icon={<Layers size={15} />} label="Products" value={dashboard?.stats.totalProducts ?? 0} accent="purple" loading={false} />
-              <StatCard icon={<TrendingUp size={15} />} label="Total Sold" value={dashboard?.stats.totalSold ?? 0} accent="teal" loading={false} />
+            <div ref={statsRef} className="grid grid-cols-2 sm:grid-cols-4 gap-2">
+              <StatCard icon={<Package size={13} />} label="In Stock" value={dashboard?.stats.totalInStock ?? 0} accent="blue" loading={false} />
+              <StatCard icon={<AlertTriangle size={13} />} label="Low Stock" value={dashboard?.stats.totalLowStock ?? 0} accent={dashboard && dashboard.stats.totalLowStock > 0 ? 'red' : 'green'} loading={false} />
+              <StatCard icon={<Layers size={13} />} label="Products" value={dashboard?.stats.totalProducts ?? 0} accent="purple" loading={false} />
+              <StatCard icon={<TrendingUp size={13} />} label="Total Sold" value={dashboard?.stats.totalSold ?? 0} accent="teal" loading={false} />
             </div>
           )}
 
@@ -368,20 +385,33 @@ export default function PosScreen() {
             ))}
           </div>
 
-          {/* Status Tabs */}
-          <div className="flex items-center gap-1 border-b border-white/5">
-            {(Object.keys(STATUS_LABELS) as StatusFilter[]).map((s) => (
-              <button
-                key={s}
-                onClick={() => setStatusFilter(s)}
-                className={`relative px-4 py-2 text-xs font-semibold uppercase tracking-wider transition-colors ${
-                  statusFilter === s ? 'text-stitch-primary' : 'text-stitch-on-surface-variant hover:text-stitch-on-surface'
-                }`}
-              >
-                {STATUS_LABELS[s]}
-                {statusFilter === s && <span className="absolute left-2 right-2 -bottom-px h-0.5 bg-stitch-primary rounded-full" />}
-              </button>
-            ))}
+          {/* Status Tabs + Hide Out-of-Stock Toggle */}
+          <div className="flex flex-wrap items-center justify-between gap-2 border-b border-white/5 pb-1">
+            <div className="flex items-center gap-1">
+              {(Object.keys(STATUS_LABELS) as StatusFilter[]).map((s) => (
+                <button
+                  key={s}
+                  onClick={() => setStatusFilter(s)}
+                  className={`relative px-3.5 py-2 text-xs font-semibold uppercase tracking-wider transition-colors ${
+                    statusFilter === s ? 'text-stitch-primary' : 'text-stitch-on-surface-variant hover:text-stitch-on-surface'
+                  }`}
+                >
+                  {STATUS_LABELS[s]}
+                  {statusFilter === s && <span className="absolute left-2 right-2 -bottom-1 h-0.5 bg-stitch-primary rounded-full" />}
+                </button>
+              ))}
+            </div>
+            {statusFilter === 'in_stock' && (
+              <label className="inline-flex items-center gap-2 text-[11px] font-medium text-stitch-on-surface-variant cursor-pointer select-none px-2 py-1 rounded-lg hover:bg-white/5 transition-colors">
+                <input
+                  type="checkbox"
+                  checked={hideOutOfStock}
+                  onChange={(e) => setHideOutOfStock(e.target.checked)}
+                  className="rounded border-white/15 bg-white/5 text-stitch-primary focus:ring-stitch-primary/40"
+                />
+                <span>Hide out of stock</span>
+              </label>
+            )}
           </div>
 
           {/* Product Grid */}
@@ -397,12 +427,13 @@ export default function PosScreen() {
             ) : selectedCategory === null && statusFilter === 'in_stock' ? (
               <SectionedGrid
                 dashboard={dashboard}
+                hideOutOfStock={hideOutOfStock}
                 onAddToCart={handleAddToCart}
                 onViewUnits={handleViewUnits}
               />
             ) : (
               <ProductGrid
-                products={filteredProducts}
+                products={hideOutOfStock && statusFilter === 'in_stock' ? filteredProducts.filter((p) => p.inStockCount > 0) : filteredProducts}
                 loading={false}
                 onAddToCart={handleAddToCart}
                 onViewUnits={handleViewUnits}
@@ -501,9 +532,10 @@ export default function PosScreen() {
               type="button"
               disabled={items.length === 0}
               onClick={() => setCheckoutOpen(true)}
-              className="w-full py-2.5 px-4 rounded-xl bg-stitch-primary hover:bg-stitch-primary/90 disabled:opacity-40 disabled:cursor-not-allowed text-stitch-on-primary font-bold text-sm font-space transition-all shadow-sm"
+              className="w-full py-2.5 px-4 rounded-xl bg-stitch-primary hover:bg-stitch-primary/90 disabled:opacity-40 disabled:cursor-not-allowed text-stitch-on-primary font-bold text-sm font-space transition-all shadow-sm flex items-center justify-center gap-2"
             >
-              Checkout
+              <span>Checkout</span>
+              <kbd className="hidden sm:inline-block px-1.5 py-0.5 text-[10px] font-mono rounded bg-black/20 text-stitch-on-primary/80">F9</kbd>
             </button>
           </div>
         </aside>
@@ -661,16 +693,20 @@ export default function PosScreen() {
 
 interface SectionedGridProps {
   dashboard: DashboardData | null;
+  hideOutOfStock: boolean;
   onAddToCart: (p: ProductCard) => void;
   onViewUnits: (p: ProductCard) => void;
 }
 
-function SectionedGrid({ dashboard, onAddToCart, onViewUnits }: SectionedGridProps) {
+function SectionedGrid({ dashboard, hideOutOfStock, onAddToCart, onViewUnits }: SectionedGridProps) {
   if (!dashboard) return null;
+  const filterStock = (list: ProductCard[]) =>
+    hideOutOfStock ? list.filter((p) => p.inStockCount > 0) : list;
+
   const sections: { label: string; icon: React.ReactNode; items: ProductCard[] }[] = [
-    { label: 'Low Stock Alert', icon: <AlertTriangle size={13} />, items: dashboard.lowStock },
-    { label: 'Recently Added', icon: <Clock size={13} />, items: dashboard.recentlyAdded },
-    { label: 'Fast Selling', icon: <Zap size={13} />, items: dashboard.fastSelling },
+    { label: 'Low Stock Alert', icon: <AlertTriangle size={13} />, items: filterStock(dashboard.lowStock) },
+    { label: 'Recently Added', icon: <Clock size={13} />, items: filterStock(dashboard.recentlyAdded) },
+    { label: 'Fast Selling', icon: <Zap size={13} />, items: filterStock(dashboard.fastSelling) },
   ].filter((s) => s.items.length > 0);
 
   if (sections.length === 0) {
@@ -719,14 +755,14 @@ function StatCard({ icon, label, value, accent, loading }: StatCardProps) {
   };
   const a = accents[accent];
   return (
-    <div className="rounded-xl border border-white/5 bg-white/[0.02] px-4 py-3 flex items-center gap-3 hover:bg-white/[0.04] transition-colors">
-      <div className={`w-9 h-9 rounded-lg flex items-center justify-center ring-1 ${a.ring} ${a.bg} ${a.text}`}>{icon}</div>
-      <div className="min-w-0">
+    <div className="rounded-xl border border-white/5 bg-white/[0.02] px-3 py-2 flex items-center gap-2.5 hover:bg-white/[0.04] transition-colors">
+      <div className={`w-7 h-7 rounded-lg flex items-center justify-center ring-1 shrink-0 ${a.ring} ${a.bg} ${a.text}`}>{icon}</div>
+      <div className="min-w-0 flex items-baseline justify-between gap-2 flex-1">
         <p className="text-[10px] font-bold text-stitch-on-surface-variant uppercase tracking-wider truncate">{label}</p>
         {loading ? (
-          <div className="h-6 w-14 rounded bg-white/5 animate-pulse mt-0.5" />
+          <div className="h-4 w-10 rounded bg-white/5 animate-pulse" />
         ) : (
-          <p className="text-xl font-bold text-stitch-on-surface tabular-nums font-space leading-tight">{value.toLocaleString('en-PK')}</p>
+          <p className="text-sm font-bold text-stitch-on-surface tabular-nums font-space leading-tight shrink-0">{value.toLocaleString('en-PK')}</p>
         )}
       </div>
     </div>
@@ -765,11 +801,18 @@ interface UnitPickerSheetProps {
 
 function UnitPickerSheet({ product, units, loading, onClose, onAdd, cartSerials }: UnitPickerSheetProps) {
   const sheetRef = useRef<HTMLDivElement>(null);
+  const [serialQuery, setSerialQuery] = useState('');
 
   useEffect(() => {
     if (!sheetRef.current) return;
     gsap.fromTo(sheetRef.current, { y: 40, opacity: 0 }, { y: 0, opacity: 1, duration: 0.3, ease: 'power3.out' });
   }, []);
+
+  const filteredUnits = useMemo(() => {
+    const q = serialQuery.trim().toLowerCase();
+    if (!q) return units;
+    return units.filter((u) => u.serialNumber.toLowerCase().includes(q));
+  }, [units, serialQuery]);
 
   return (
     <div className="fixed inset-0 z-50 flex items-end md:items-center md:justify-center bg-black/50 backdrop-blur-sm" onClick={onClose}>
@@ -779,23 +822,37 @@ function UnitPickerSheet({ product, units, loading, onClose, onAdd, cartSerials 
           <div className="min-w-0">
             <p className="text-[10px] font-bold text-stitch-on-surface-variant uppercase tracking-wider">Select Serial Number</p>
             <h3 className="text-base font-bold text-stitch-on-surface font-space truncate">{product.name}</h3>
-            <p className="text-xs text-stitch-on-surface-variant">{product.brand ?? '—'} · {formatPKR(product.sellingPrice)}</p>
+            <p className="text-xs text-stitch-on-surface-variant">{product.brand ?? '—'} · {formatPKR(product.sellingPrice)} · {units.length} available</p>
           </div>
           <button onClick={onClose} className="w-8 h-8 rounded-lg flex items-center justify-center text-stitch-on-surface-variant hover:text-stitch-on-surface hover:bg-white/5 transition-colors">
             <X size={16} />
           </button>
         </div>
+        {!loading && units.length > 3 && (
+          <div className="px-4 pt-3">
+            <input
+              type="text"
+              value={serialQuery}
+              onChange={(e) => setSerialQuery(e.target.value)}
+              placeholder="Filter by serial / IMEI..."
+              autoFocus
+              className="w-full bg-stitch-surface-container-high/60 border border-white/10 rounded-lg px-3 py-1.5 text-xs text-stitch-on-surface font-mono outline-none focus:border-stitch-primary/50"
+            />
+          </div>
+        )}
         <div className="flex-1 overflow-y-auto p-3">
           {loading ? (
             <div className="space-y-2">{Array.from({ length: 4 }).map((_, i) => <div key={i} className="h-12 rounded-lg bg-white/[0.03] animate-pulse" />)}</div>
-          ) : units.length === 0 ? (
+          ) : filteredUnits.length === 0 ? (
             <div className="py-10 text-center">
               <Package size={28} className="text-stitch-on-surface-variant/30 mx-auto mb-2" />
-              <p className="text-sm text-stitch-on-surface-variant">No in-stock units available</p>
+              <p className="text-sm text-stitch-on-surface-variant">
+                {units.length === 0 ? 'No in-stock units available' : 'No serial matches your filter'}
+              </p>
             </div>
           ) : (
             <ul className="space-y-1.5">
-              {units.map((u) => {
+              {filteredUnits.map((u) => {
                 const inCart = cartSerials.includes(u.serialNumber);
                 return (
                   <li key={u.id} className="flex items-center justify-between gap-3 px-3 py-2.5 rounded-lg border border-white/5 bg-white/[0.02] hover:bg-white/[0.05] transition-colors">
