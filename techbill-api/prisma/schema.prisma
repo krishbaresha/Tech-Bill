@@ -477,16 +477,25 @@ model Sale {
   payoutId             String?        @map("payout_id") @db.Uuid
   courierPayout        CourierPayout? @relation(fields: [payoutId], references: [id], onDelete: SetNull)
   refundLossAmount     Decimal?       @map("refund_loss_amount") @db.Decimal(10, 2)
-  createdAt            DateTime      @default(now()) @map("created_at")
+  isExchange           Boolean        @default(false) @map("is_exchange")
+  parentSaleId         String?        @map("parent_sale_id") @db.Uuid
+  parentSale           Sale?          @relation("SaleExchanges", fields: [parentSaleId], references: [id], onDelete: SetNull)
+  exchanges            Sale[]         @relation("SaleExchanges")
+  exchangeReturnValue  Decimal        @default(0) @map("exchange_return_value") @db.Decimal(12, 2)
+  exchangeNetAmount    Decimal        @default(0) @map("exchange_net_amount") @db.Decimal(12, 2)
+  exchangeDescription  String?        @map("exchange_description") @db.Text
+  createdAt            DateTime       @default(now()) @map("created_at")
 
-  items   SaleItem[]
-  returns Return[]
+  items           SaleItem[]
+  returns         Return[]
+  exchangeReturns Return[] @relation("ReturnExchangeSale")
 
   @@unique([tenantId, invoiceNumber])
   @@index([invoiceNumber])
   @@index([createdAt])
   @@index([soldById])
   @@index([tenantId])
+  @@index([parentSaleId])
   @@map("sales")
 }
 
@@ -522,6 +531,8 @@ model Return {
   reviewedBy      User?         @relation("ReturnsReviewedBy", fields: [reviewedById], references: [id], onDelete: SetNull)
   reviewNotes     String?       @map("review_notes") @db.Text
   refundAmount    Decimal?      @map("refund_amount") @db.Decimal(10, 2)
+  exchangeSaleId  String?       @map("exchange_sale_id") @db.Uuid
+  exchangeSale    Sale?         @relation("ReturnExchangeSale", fields: [exchangeSaleId], references: [id], onDelete: SetNull)
   tenantId        String        @map("tenant_id") @db.Uuid
   tenant          Tenant        @relation(fields: [tenantId], references: [id], onDelete: Cascade)
   createdAt       DateTime      @default(now()) @map("created_at")

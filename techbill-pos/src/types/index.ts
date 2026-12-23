@@ -253,7 +253,23 @@ export interface Sale {
   description?: string;
   payoutReceivedAt?: string | null;
   refundLossAmount?: number | null;
-  returns?: { inventoryUnitId: string }[];
+  isExchange?: boolean;
+  parentSaleId?: string | null;
+  parentSale?: { id: string; invoiceNumber: string; createdAt?: string } | null;
+  exchangeReturnValue?: number;
+  exchangeNetAmount?: number;
+  exchangeDescription?: string | null;
+  exchangeReturns?: {
+    id: string;
+    refundAmount: number | null;
+    reason?: string;
+    inventoryUnit: {
+      id: string;
+      serialNumber: string;
+      product: { id?: string; name: string; brand: string | null };
+    };
+  }[];
+  returns?: { inventoryUnitId: string; refundAmount?: number | null }[];
 }
 
 export interface SalesSummary {

@@ -138,9 +138,12 @@ export class ReportsService {
             count: 0,
             revenue: 0,
           };
+          const paymentImpact = s.isExchange
+            ? Number(s.exchangeNetAmount)
+            : Number(s.totalAmount);
           byPaymentMap.set(s.paymentMethod, {
             count: payMethod.count + 1,
-            revenue: payMethod.revenue + Number(s.totalAmount),
+            revenue: payMethod.revenue + paymentImpact,
           });
 
           for (const item of s.items) {
@@ -230,8 +233,6 @@ export class ReportsService {
     const courierPayouts = Number(payoutsAgg._sum.amount ?? 0);
     const courierTaxDeducted = Number(payoutsAgg._sum.taxDeducted ?? 0);
 
-    const cashReceived = offlineRevenue + totalAdvanceAmount + courierPayouts;
-
     const approvedReturns = await this.prisma.return.findMany({
       where: {
         tenantId,
@@ -240,6 +241,7 @@ export class ReportsService {
       },
       select: {
         refundAmount: true,
+        returnType: true,
         inventoryUnit: {
           select: { purchasePrice: true },
         },
@@ -255,6 +257,11 @@ export class ReportsService {
 
     totalRevenue -= totalRefundValue;
     totalCost -= totalReturnCost;
+
+    // Net cash in drawer subtracts approved return/exchange credits so upgrades
+    // only reflect the net difference (+4k) and downgrades reflect refunds (-2k).
+    const cashReceived =
+      offlineRevenue + totalAdvanceAmount + courierPayouts - totalRefundValue;
 
     let totalGrossProfit = totalRevenue - totalCost;
 

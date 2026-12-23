@@ -16,6 +16,7 @@ import {
 import type { Request } from 'express';
 import { SalesService } from './sales.service';
 import { CreateSaleDto } from './dto/create-sale.dto';
+import { CreateExchangeDto } from './dto/create-exchange.dto';
 import { VoidSaleDto } from './dto/void-sale.dto';
 import { FilterSalesDto } from './dto/filter-sales.dto';
 import { UpsertCustomerDto } from './dto/upsert-customer.dto';
@@ -114,6 +115,19 @@ export class SalesController {
   @HttpCode(HttpStatus.CREATED)
   createSale(@Body() dto: CreateSaleDto, @Req() req: RequestWithUser) {
     return this.salesService.createSale(
+      dto,
+      req.user.id,
+      req.user.tenantId,
+      req.ip,
+    );
+  }
+
+  @Post('exchange')
+  @Permissions('pos.sell')
+  @UseGuards(SubscriptionGuard)
+  @HttpCode(HttpStatus.CREATED)
+  exchangeSale(@Body() dto: CreateExchangeDto, @Req() req: RequestWithUser) {
+    return this.salesService.exchangeSale(
       dto,
       req.user.id,
       req.user.tenantId,

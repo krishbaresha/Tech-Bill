@@ -1,11 +1,12 @@
 import { useState, useEffect, useRef, useMemo, useCallback } from 'react';
-import { ShoppingCart, Package, AlertTriangle, Layers, User, X, Plus, TrendingUp, Clock, Zap } from 'lucide-react';
+import { ShoppingCart, Package, AlertTriangle, Layers, User, X, Plus, TrendingUp, Clock, Zap, ArrowLeftRight } from 'lucide-react';
 import gsap from 'gsap';
 import UniversalSearch, { type SearchProduct } from '../../components/pos/UniversalSearch';
 import ProductGrid from '../../components/pos/ProductGrid';
 import CartTable from '../../components/pos/CartTable';
 import PaymentForm from '../../components/pos/PaymentForm';
 import InvoiceModal from '../../components/pos/InvoiceModal';
+import ExchangeModal from '../../components/pos/ExchangeModal';
 import { useCartStore } from '../../store/cart.store';
 import { useAuthStore } from '../../store/auth.store';
 import { api } from '../../api/client';
@@ -50,9 +51,11 @@ export default function PosScreen() {
   // without needing a state updater (which StrictMode would double-invoke).
   const viewingProductRef = useRef<ProductCard | null>(null);
   const unitsCacheRef = useRef<Record<string, InventoryUnit[]>>({});
+  const inFlightUnitsRef = useRef<Record<string, Promise<InventoryUnit[]>>>({});
   const [unitPickerUnits, setUnitPickerUnits] = useState<InventoryUnit[]>([]);
   const [unitPickerLoading, setUnitPickerLoading] = useState(false);
   const [completedSale, setCompletedSale] = useState<Sale | null>(null);
+  const [exchangeOpen, setExchangeOpen] = useState(false);
   const [now, setNow] = useState(new Date());
 
   const [mobileCartOpen, setMobileCartOpen] = useState(false);
@@ -115,6 +118,7 @@ export default function PosScreen() {
       const syncPromise = syncPosDashboard();
       
       unitsCacheRef.current = {};
+      inFlightUnitsRef.current = {};
       
       const [, settingsRes] = await Promise.allSettled([syncPromise, settingsPromise]);
       
@@ -153,20 +157,30 @@ export default function PosScreen() {
     return dashboard.allProducts ?? [];
   }, [dashboard]);
 
-  useEffect(() => {
-    if (!allProducts.length) return;
-    allProducts.forEach(async (p) => {
-      if (p.inStockCount > 0 && !unitsCacheRef.current[p.id]) {
-        try {
-          const res = await api.get<any>(`/inventory/units?productId=${p.id}&status=in_stock&limit=50`);
-          const payload = res.data;
-          unitsCacheRef.current[p.id] = Array.isArray(payload) ? payload : payload.data ?? payload.units ?? [];
-        } catch {
-          // ignore background fetch error
-        }
-      }
-    });
-  }, [allProducts]);
+  const fetchUnitsForProduct = useCallback(async (productId: string, limit = 100): Promise<InventoryUnit[]> => {
+    const cached = unitsCacheRef.current[productId];
+    if (cached) return cached;
+
+    const existingPromise = inFlightUnitsRef.current[productId];
+    if (existingPromise) return existingPromise;
+
+    const req = api
+      .get<any>(`/inventory/units?productId=${productId}&status=in_stock&limit=${limit}`)
+      .then((res) => {
+        const payload = res.data;
+        const units: InventoryUnit[] = Array.isArray(payload)
+          ? payload
+          : payload.data ?? payload.units ?? [];
+        unitsCacheRef.current[productId] = units;
+        return units;
+      })
+      .finally(() => {
+        delete inFlightUnitsRef.current[productId];
+      });
+
+    inFlightUnitsRef.current[productId] = req;
+    return req;
+  }, []);
 
   const filteredProducts = useMemo<ProductCard[]>(() => {
     return allProducts.filter((p) => {
@@ -192,12 +206,7 @@ export default function PosScreen() {
     setUnitPickerUnits([]);
     setUnitPickerLoading(true);
     try {
-      const res = await api.get<any>(
-        `/inventory/units?productId=${product.id}&status=in_stock&limit=100`
-      );
-      const payload = res.data;
-      const units = Array.isArray(payload) ? payload : payload.data ?? payload.units ?? [];
-      unitsCacheRef.current[product.id] = units;
+      const units = await fetchUnitsForProduct(product.id, 100);
       setUnitPickerUnits(units);
     } catch {
       setUnitPickerUnits([]);
@@ -206,7 +215,7 @@ export default function PosScreen() {
     }
   // viewingProduct is intentionally excluded — it's only set inside this fn
   // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, []);
+  }, [fetchUnitsForProduct]);
 
   const handleAddUnit = useCallback((unit: InventoryUnit) => {
     // Use the ref (not a state updater) to read the current product.
@@ -237,13 +246,7 @@ export default function PosScreen() {
       return;
     }
     try {
-      let units = unitsCacheRef.current[p.id];
-      if (!units) {
-        const res = await api.get<any>(`/inventory/units?productId=${p.id}&status=in_stock&limit=50`);
-        const payload = res.data;
-        units = Array.isArray(payload) ? payload : payload.data ?? payload.units ?? [];
-        unitsCacheRef.current[p.id] = units;
-      }
+      const units = await fetchUnitsForProduct(p.id, 100);
       
       const currentCartSerials = useCartStore.getState().items.map(i => i.serialNumber);
       const availableUnit = units.find((u: any) => !currentCartSerials.includes(u.serialNumber));
@@ -264,7 +267,7 @@ export default function PosScreen() {
       console.error('Add to cart error:', err.response?.data || err);
       toast.error(`Failed to auto-add ${p.name}: ${err.response?.data?.message || err.message}`);
     }
-  }, [toast]);
+  }, [toast, fetchUnitsForProduct]);
 
   const handleViewUnits = useCallback((p: ProductCard) => {
     openUnitPicker(p);
@@ -320,6 +323,7 @@ export default function PosScreen() {
     setCompletedSale(null);
     clearCart();
     unitsCacheRef.current = {};
+    inFlightUnitsRef.current = {};
     // Re-sync POS dashboard so stock counts update immediately after sale
     void syncPosDashboard();
     toast.success('Sale transaction cleared.');
@@ -344,6 +348,15 @@ export default function PosScreen() {
           </div>
         </div>
         <div className="flex items-center gap-3 sm:gap-5 text-xs">
+          <button
+            type="button"
+            onClick={() => setExchangeOpen(true)}
+            className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg bg-stitch-tertiary/15 hover:bg-stitch-tertiary/25 border border-stitch-tertiary/30 text-stitch-tertiary font-bold text-xs transition-colors shrink-0"
+            title="Exchange or upgrade an item from a previous invoice"
+          >
+            <ArrowLeftRight size={14} />
+            <span className="hidden sm:inline">Exchange</span>
+          </button>
           <div className="hidden sm:flex flex-col items-end leading-tight">
             <span className="text-stitch-on-surface font-medium tabular-nums">{timeStr}</span>
             <span className="text-[10px] text-stitch-on-surface-variant uppercase tracking-wider">{dateStr}</span>
@@ -685,6 +698,19 @@ export default function PosScreen() {
       )}
 
       {completedSale && <InvoiceModal sale={completedSale} shopSettings={shopSettings} onClose={closeInvoice} />}
+
+      {exchangeOpen && (
+        <ExchangeModal
+          onClose={() => setExchangeOpen(false)}
+          onExchangeComplete={(exchangeSale) => {
+            setExchangeOpen(false);
+            setCompletedSale(exchangeSale);
+            unitsCacheRef.current = {};
+            inFlightUnitsRef.current = {};
+            void syncPosDashboard();
+          }}
+        />
+      )}
     </div>
   );
 }

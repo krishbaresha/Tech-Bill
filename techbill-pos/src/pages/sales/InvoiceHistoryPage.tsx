@@ -1,9 +1,10 @@
 import React, { useEffect, useRef, useState } from 'react';
-import { FileText, Search, ChevronDown, ChevronUp, RefreshCw, X, Trash2 } from 'lucide-react';
+import { FileText, Search, ChevronDown, ChevronUp, RefreshCw, X, Trash2, ArrowLeftRight } from 'lucide-react';
 import { format, addDays } from 'date-fns';
 import { api } from '../../api/client';
 import gsap from 'gsap';
 import InvoiceModal from '../../components/pos/InvoiceModal';
+import ExchangeModal from '../../components/pos/ExchangeModal';
 import type { Sale, ShopSettings } from '../../types';
 import { useToastStore } from '../../store/toast.store';
 import { useAuthStore } from '../../store/auth.store';
@@ -26,6 +27,9 @@ interface SaleListItem {
   codAmount?: number;
   returns?: { id: string }[];
   shippingStatus?: string;
+  isExchange?: boolean;
+  exchangeNetAmount?: number;
+  parentSale?: { id: string; invoiceNumber: string } | null;
 }
 
 interface SaleDetail {
@@ -178,6 +182,7 @@ export default function InvoiceHistoryPage() {
   const [expandedId, setExpandedId] = useState<string | null>(null);
   const [shopSettings, setShopSettings] = useState<ShopSettings | null>(null);
   const [viewSale, setViewSale] = useState<SaleDetail | null>(null);
+  const [exchangeInvoice, setExchangeInvoice] = useState<string | null>(null);
   const containerRef = useRef<HTMLDivElement>(null);
   const limit = 25;
 
@@ -343,6 +348,16 @@ export default function InvoiceHistoryPage() {
                     <td className="px-4 py-3 font-mono text-sm text-stitch-primary font-bold whitespace-nowrap">
                       {s.invoiceNumber}
                       {s.isOnline && <span className="ml-2 inline-flex items-center px-1.5 py-0.5 rounded text-[10px] font-bold bg-indigo-500/10 text-indigo-400 border border-indigo-500/20 font-sans">Online</span>}
+                      {s.isExchange && (
+                        <span className="ml-2 inline-flex items-center gap-1 px-1.5 py-0.5 rounded text-[10px] font-bold bg-stitch-tertiary/15 text-stitch-tertiary border border-stitch-tertiary/30 font-sans">
+                          Exchange
+                        </span>
+                      )}
+                      {s.isExchange && s.parentSale?.invoiceNumber && (
+                        <p className="text-[10px] font-mono font-normal text-stitch-on-surface-variant/70 mt-0.5">
+                          ← {s.parentSale.invoiceNumber}
+                        </p>
+                      )}
                     </td>
                     <td className="px-4 py-3 text-xs text-stitch-on-surface-variant whitespace-nowrap">
                       {format(new Date(s.createdAt), 'dd MMM yyyy')}<br />
@@ -382,6 +397,18 @@ export default function InvoiceHistoryPage() {
                           <p className="text-sm font-bold font-mono tabular-nums text-stitch-on-surface whitespace-nowrap">
                             {formatPKR(Number(s.totalAmount))}
                           </p>
+                          {s.isExchange && (
+                            <p className={`text-[10px] font-mono tabular-nums whitespace-nowrap ${
+                              Number(s.exchangeNetAmount ?? 0) > 0
+                                ? 'text-emerald-400'
+                                : Number(s.exchangeNetAmount ?? 0) < 0
+                                  ? 'text-rose-400'
+                                  : 'text-stitch-on-surface-variant'
+                            }`}>
+                              Net: {Number(s.exchangeNetAmount ?? 0) > 0 ? '+' : Number(s.exchangeNetAmount ?? 0) < 0 ? '−' : ''}
+                              {formatPKR(Math.abs(Number(s.exchangeNetAmount ?? 0)))}
+                            </p>
+                          )}
                           {Number(s.discountAmount) > 0 && (
                             <p className="text-[10px] font-mono tabular-nums text-stitch-error whitespace-nowrap">
                               −{formatPKR(Number(s.discountAmount))} disc.
@@ -404,6 +431,18 @@ export default function InvoiceHistoryPage() {
                     </td>
                     <td className="px-4 py-3 text-right">
                       <div className="flex items-center justify-end gap-2">
+                        {s.status !== 'voided' && (
+                          <button
+                            onClick={(e) => {
+                              e.stopPropagation();
+                              setExchangeInvoice(s.invoiceNumber);
+                            }}
+                            className="p-1.5 text-stitch-on-surface-variant hover:text-stitch-tertiary hover:bg-stitch-tertiary/10 rounded-md transition-colors"
+                            title="Exchange / Upgrade item from this invoice"
+                          >
+                            <ArrowLeftRight size={15} />
+                          </button>
+                        )}
                         {user?.role === 'owner' && (Date.now() - new Date(s.createdAt).getTime()) / (1000 * 60 * 60) <= 24 && (
                           <button
                             onClick={(e) => handleDelete(e, s.id)}
@@ -454,6 +493,19 @@ export default function InvoiceHistoryPage() {
           sale={viewSale as unknown as Sale}
           shopSettings={shopSettings}
           onClose={() => setViewSale(null)}
+        />
+      )}
+
+      {exchangeInvoice !== null && (
+        <ExchangeModal
+          initialInvoiceNumber={exchangeInvoice}
+          onClose={() => setExchangeInvoice(null)}
+          onExchangeComplete={(exchangeSale) => {
+            setExchangeInvoice(null);
+            setViewSale(exchangeSale as unknown as SaleDetail);
+            Object.keys(listCache).forEach((k) => delete listCache[k]);
+            load(page, search);
+          }}
         />
       )}
     </div>

@@ -10,10 +10,11 @@ import { ConfigService } from '@nestjs/config';
 import { JwtService } from '@nestjs/jwt';
 import { PrismaService } from '../../prisma/prisma.service';
 import { CreateSaleDto } from './dto/create-sale.dto';
+import { CreateExchangeDto } from './dto/create-exchange.dto';
 import { VoidSaleDto } from './dto/void-sale.dto';
 import { FilterSalesDto } from './dto/filter-sales.dto';
 import { UpsertCustomerDto } from './dto/upsert-customer.dto';
-import { Prisma, SaleStatus, UnitStatus } from '@prisma/client';
+import { Prisma, ReturnStatus, ReturnType, SaleStatus, UnitStatus } from '@prisma/client';
 
 @Injectable()
 export class SalesService {
@@ -209,7 +210,7 @@ export class SalesService {
 
           return { created, allSelectedUnits, discount };
         },
-        { maxWait: 10000, timeout: 20000 },
+        { maxWait: 15000, timeout: 45000 },
       );
 
       const sale = txResult.created;
@@ -267,6 +268,321 @@ export class SalesService {
       }
       throw error;
     }
+  }
+
+  async exchangeSale(
+    dto: CreateExchangeDto,
+    cashierId: string,
+    tenantId: string,
+    ipAddress?: string,
+  ) {
+    const user = await this.prisma.user.findUnique({
+      where: { id: cashierId },
+    });
+    const canOverridePrice =
+      user?.role === 'owner' ||
+      user?.role === 'platform_admin' ||
+      user?.role === 'inventory_manager';
+
+    let exchangeDate = new Date();
+    if (dto.createdAt) {
+      if (user?.role !== 'owner') {
+        throw new ForbiddenException(
+          'Only owners can create exchanges on past dates',
+        );
+      }
+      exchangeDate = new Date(dto.createdAt);
+    }
+
+    const originalSale = await this.prisma.sale.findFirst({
+      where: { id: dto.originalSaleId, tenantId },
+      include: {
+        items: {
+          include: {
+            inventoryUnit: {
+              include: {
+                product: { select: { id: true, name: true, brand: true } },
+              },
+            },
+          },
+        },
+        returns: {
+          where: { status: { in: [ReturnStatus.pending, ReturnStatus.approved, ReturnStatus.completed] } },
+          select: { inventoryUnitId: true },
+        },
+        customer: true,
+      },
+    });
+
+    if (!originalSale) {
+      throw new NotFoundException(`Original sale ${dto.originalSaleId} not found`);
+    }
+    if (originalSale.status === SaleStatus.voided) {
+      throw new BadRequestException('Cannot exchange items from a voided invoice');
+    }
+    if (originalSale.isOnline && !originalSale.payoutReceivedAt) {
+      throw new BadRequestException(
+        'Cannot exchange an unsettled online order. Wait for courier payout or use the Online Return flow.',
+      );
+    }
+
+    const activeReturnedIds = new Set(originalSale.returns.map((r) => r.inventoryUnitId));
+    const saleItemBySerial = new Map(
+      originalSale.items.map((item) => [item.inventoryUnit.serialNumber, item]),
+    );
+
+    // Check duplicate returned serials in request
+    const seenReturned = new Set<string>();
+    const resolvedReturned = dto.returnedItems.map((reqItem) => {
+      if (seenReturned.has(reqItem.serialNumber)) {
+        throw new BadRequestException(`Duplicate returned serial: ${reqItem.serialNumber}`);
+      }
+      seenReturned.add(reqItem.serialNumber);
+
+      const saleItem = saleItemBySerial.get(reqItem.serialNumber);
+      if (!saleItem) {
+        throw new BadRequestException(
+          `Serial "${reqItem.serialNumber}" was not part of invoice ${originalSale.invoiceNumber}`,
+        );
+      }
+      if (saleItem.inventoryUnit.status !== UnitStatus.sold) {
+        throw new BadRequestException(
+          `Unit "${reqItem.serialNumber}" is not in sold status (current: ${saleItem.inventoryUnit.status})`,
+        );
+      }
+      if (activeReturnedIds.has(saleItem.inventoryUnitId)) {
+        throw new BadRequestException(
+          `Unit "${reqItem.serialNumber}" has already been returned or exchanged`,
+        );
+      }
+
+      // Default credit value = original item selling price (prorated if original sale had discount)
+      const origSubtotal = Number(originalSale.subtotal) || 0;
+      const origDiscount = Number(originalSale.discountAmount) || 0;
+      const discountRatio =
+        origSubtotal > 0 && origDiscount > 0
+          ? Math.max(0, (origSubtotal - origDiscount) / origSubtotal)
+          : 1;
+      const defaultReturnPrice = Math.round(Number(saleItem.sellingPrice) * discountRatio * 100) / 100;
+
+      const returnPrice =
+        canOverridePrice && reqItem.returnPrice !== undefined
+          ? Number(reqItem.returnPrice)
+          : defaultReturnPrice;
+
+      if (returnPrice < 0) {
+        throw new BadRequestException(`Invalid return price for ${reqItem.serialNumber}`);
+      }
+
+      const conditionMap: Record<string, UnitStatus> = {
+        in_stock: UnitStatus.in_stock,
+        damaged: UnitStatus.damaged,
+        repair: UnitStatus.repair,
+      };
+      const targetStatus =
+        conditionMap[reqItem.returnCondition ?? 'in_stock'] ?? UnitStatus.in_stock;
+
+      return {
+        saleItem,
+        returnPrice,
+        targetStatus,
+      };
+    });
+
+    const exchangeReturnValue = resolvedReturned.reduce((sum, r) => sum + r.returnPrice, 0);
+
+    const newSerialCounts = dto.newSerials.reduce(
+      (acc, serial) => {
+        acc[serial] = (acc[serial] || 0) + 1;
+        return acc;
+      },
+      {} as Record<string, number>,
+    );
+
+    const invoiceNumber = this.generateInvoiceNumber('EXC');
+    const description = dto.description?.trim() || `Exchange for ${originalSale.invoiceNumber}`;
+
+    const txResult = await this.prisma.$transaction(
+      async (tx) => {
+        // 1. Claim new replacement units atomically
+        const allSelectedUnits: {
+          id: string;
+          serialNumber: string;
+          productId: string;
+        }[] = [];
+
+        for (const [serial, count] of Object.entries(newSerialCounts)) {
+          const availableUnits = await tx.inventoryUnit.findMany({
+            where: {
+              tenantId,
+              serialNumber: serial,
+              status: UnitStatus.in_stock,
+            },
+            take: count,
+            select: { id: true, serialNumber: true, productId: true },
+          });
+
+          if (availableUnits.length < count) {
+            throw new ConflictException(`Stock exhaustion for serial: ${serial}`);
+          }
+
+          const unitIds = availableUnits.map((u) => u.id);
+          const updateResult = await tx.inventoryUnit.updateMany({
+            where: {
+              tenantId,
+              id: { in: unitIds },
+              status: UnitStatus.in_stock,
+            },
+            data: { status: UnitStatus.sold },
+          });
+
+          if (updateResult.count !== count) {
+            throw new ConflictException(
+              `Race condition detected for ${serial}. Item claimed by another transaction.`,
+            );
+          }
+
+          allSelectedUnits.push(...availableUnits);
+        }
+
+        // 2. Fetch replacement product prices
+        const products = await tx.product.findMany({
+          where: {
+            id: { in: [...new Set(allSelectedUnits.map((u) => u.productId))] },
+          },
+          select: { id: true, sellingPrice: true },
+        });
+        const productPriceMap = new Map(
+          products.map((p) => [p.id, Number(p.sellingPrice)]),
+        );
+
+        let subtotal = 0;
+        const saleItemsData = allSelectedUnits.map((u) => {
+          const defaultPrice = productPriceMap.get(u.productId) ?? 0;
+          const finalPrice =
+            canOverridePrice && dto.customPrices?.[u.serialNumber] !== undefined
+              ? Number(dto.customPrices[u.serialNumber])
+              : defaultPrice;
+          subtotal += finalPrice;
+          return {
+            inventoryUnitId: u.id,
+            sellingPrice: finalPrice,
+            discount: 0,
+          };
+        });
+
+        const discount = dto.discountAmount ?? 0;
+        const newTotal = subtotal - discount;
+        if (newTotal < 0) {
+          throw new BadRequestException('Discount exceeds subtotal');
+        }
+
+        const exchangeNetAmount = newTotal - exchangeReturnValue;
+
+        // 3. Create linked Exchange Sale
+        const exchangeSale = await tx.sale.create({
+          data: {
+            invoiceNumber,
+            customerId: originalSale.customerId,
+            soldById: cashierId,
+            paymentMethod: dto.paymentMethod,
+            subtotal,
+            discountAmount: discount,
+            totalAmount: newTotal,
+            tenantId,
+            isOnline: false,
+            isExchange: true,
+            parentSaleId: originalSale.id,
+            exchangeReturnValue,
+            exchangeNetAmount,
+            exchangeDescription: description,
+            description,
+            createdAt: exchangeDate,
+            items: { create: saleItemsData },
+          },
+        });
+
+        // 4. Return old units & record approved exchange Return rows
+        for (const r of resolvedReturned) {
+          await tx.inventoryUnit.update({
+            where: { id: r.saleItem.inventoryUnitId },
+            data: { status: r.targetStatus },
+          });
+
+          await tx.return.create({
+            data: {
+              saleId: originalSale.id,
+              exchangeSaleId: exchangeSale.id,
+              inventoryUnitId: r.saleItem.inventoryUnitId,
+              requestedById: cashierId,
+              reviewedById: cashierId,
+              reason: description,
+              reviewNotes: `Exchanged via ${exchangeSale.invoiceNumber}`,
+              returnType: ReturnType.exchange,
+              status: ReturnStatus.approved,
+              refundAmount: r.returnPrice,
+              resolvedAt: exchangeDate,
+              tenantId,
+            },
+          });
+        }
+
+        // 5. Update original sale status
+        await tx.sale.update({
+          where: { id: originalSale.id },
+          data: { status: SaleStatus.partial_return },
+        });
+
+        // 6. Reload full exchange sale with parent + exchangeReturns for receipt
+        return tx.sale.findUniqueOrThrow({
+          where: { id: exchangeSale.id },
+          include: {
+            items: {
+              include: {
+                inventoryUnit: {
+                  select: {
+                    id: true,
+                    serialNumber: true,
+                    product: { select: { id: true, name: true, brand: true, warrantyMonths: true } },
+                  },
+                },
+              },
+            },
+            parentSale: { select: { id: true, invoiceNumber: true, createdAt: true } },
+            exchangeReturns: {
+              include: {
+                inventoryUnit: {
+                  select: {
+                    id: true,
+                    serialNumber: true,
+                    product: { select: { id: true, name: true, brand: true } },
+                  },
+                },
+              },
+            },
+            customer: { select: { id: true, name: true, phone: true } },
+            soldBy: { select: { id: true, name: true } },
+          },
+        });
+      },
+      { maxWait: 15000, timeout: 45000 },
+    );
+
+    this.eventEmitter.emit('sale.exchange.created', {
+      exchangeSaleId: txResult.id,
+      originalSaleId: originalSale.id,
+      cashierId,
+      returnedSerials: resolvedReturned.map((r) => r.saleItem.inventoryUnit.serialNumber),
+      newSerials: dto.newSerials,
+      exchangeReturnValue,
+      newTotal: Number(txResult.totalAmount),
+      exchangeNetAmount: Number(txResult.exchangeNetAmount),
+      paymentMethod: dto.paymentMethod,
+      tenantId,
+      ipAddress,
+    });
+
+    return txResult;
   }
 
   async listSales(dto: FilterSalesDto, tenantId: string) {
@@ -335,6 +651,7 @@ export class SalesService {
         include: {
           customer: { select: { id: true, name: true, phone: true } },
           soldBy: { select: { id: true, name: true } },
+          parentSale: { select: { id: true, invoiceNumber: true } },
           _count: { select: { items: true } },
           returns: {
             where: { status: 'approved' },
@@ -401,6 +718,18 @@ export class SalesService {
           where: { status: 'approved' },
           select: { inventoryUnitId: true },
         },
+        parentSale: { select: { id: true, invoiceNumber: true, createdAt: true } },
+        exchangeReturns: {
+          include: {
+            inventoryUnit: {
+              select: {
+                id: true,
+                serialNumber: true,
+                product: { select: { id: true, name: true, brand: true } },
+              },
+            },
+          },
+        },
         customer: true,
         soldBy: { select: { id: true, name: true } },
       },
@@ -427,9 +756,10 @@ export class SalesService {
         },
         returns: {
           where: { status: 'approved' },
-          select: { inventoryUnitId: true },
+          select: { inventoryUnitId: true, refundAmount: true },
         },
         customer: { select: { id: true, name: true, phone: true } },
+        soldBy: { select: { id: true, name: true } },
       },
     });
     if (!sale)
@@ -530,11 +860,11 @@ export class SalesService {
     });
   }
 
-  private generateInvoiceNumber(): string {
+  private generateInvoiceNumber(prefix = 'INV'): string {
     const now = new Date();
     const date = `${now.getFullYear()}${String(now.getMonth() + 1).padStart(2, '0')}${String(now.getDate()).padStart(2, '0')}`;
     const tick = now.getTime().toString(36).toUpperCase().slice(-6);
-    return `INV-${date}-${tick}`;
+    return `${prefix}-${date}-${tick}`;
   }
 
   async dispatchSale(
