@@ -96,19 +96,41 @@ export class RestorePointController {
     return this.restorePointService.resetTenantData(req.user.tenantId);
   }
 
+  @Post('email/send-code')
+  @Permissions('settings.manage')
+  async sendBackupEmailVerificationCode(
+    @Req() req: RequestWithUser,
+    @Body('email') email: string,
+  ) {
+    return this.restorePointService.sendBackupEmailVerificationCode(
+      req.user.tenantId,
+      email,
+    );
+  }
+
+  @Post('email/verify-code')
+  @Permissions('settings.manage')
+  async verifyBackupEmailCode(
+    @Req() req: RequestWithUser,
+    @Body('email') email: string,
+    @Body('code') code: string,
+  ) {
+    return this.restorePointService.verifyAndSaveBackupEmail(
+      req.user.tenantId,
+      email,
+      code,
+    );
+  }
+
   @Post('email')
   @Permissions('settings.manage')
   async sendBackupEmail(
     @Req() req: RequestWithUser,
     @Body('email') email?: string,
   ) {
-    const recipientEmail = email || req.user.email;
-    if (!recipientEmail) {
-      throw new BadRequestException('Recipient email address is required.');
-    }
     return this.restorePointService.sendRestorePointToEmail(
       req.user.tenantId,
-      recipientEmail,
+      email,
     );
   }
 }

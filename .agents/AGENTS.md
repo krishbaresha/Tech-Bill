@@ -3,24 +3,25 @@
 ## Repository
 - **Official GitHub Repo**: `https://github.com/krishbaresha/Tech-Bill`
 - All `git push` must target `origin` which is set to `https://github.com/krishbaresha/Tech-Bill`
-- The VM (`4.193.188.145`) git remote must also point to `https://github.com/krishbaresha/Tech-Bill`
+- The VM (`129.203.58.225`) git remote must also point to `https://github.com/krishbaresha/Tech-Bill`
 - The old remote `https://github.com/talharana23/test-techbill` is stale/deleted — never use it
 
-## VM / Server
-- **Host**: `4.193.188.145`
-- **User**: `techbill_admin`
-- **Password**: `Office#1234_h`
-- **API path**: `/home/techbill_admin/techbill/electrotrack-api/techbill-api`
-- **Process manager**: PM2 — app name `electrotrack-backend`
-- **Database**: Local PostgreSQL on `localhost:5432`, DB = `techbill_db`, user = `techbill_admin`, password = `TechBillSecurePass2026!`
-- **Schema sync**: Use `npx prisma db push --accept-data-loss` (not migrate dev) since this is a local VM DB
+## VM / Server (Oracle Cloud Always Free — `ap-hyderabad-1`)
+- **Host**: `129.203.58.225` (Instance: `techbill-api`, `VM.Standard.E2.1.Micro`, 4 GB swap)
+- **Domains**: `https://api.techbill.app` & `https://demo-api.techbill.app` (Caddy auto HTTPS → `127.0.0.1:3000`)
+- **User**: `ubuntu` (SSH key auth only — never commit private keys or passwords to git)
+- **API path**: `/home/ubuntu/techbill/techbill-api`
+- **Process manager**: PM2 — app name `electrotrack-backend` (auto-start via `pm2-ubuntu.service`)
+- **Database**: Local PostgreSQL on `localhost:5432` — prod DB `techbill_db` (user `techbill_admin`), isolated demo DB `techbill_demo_db` (user `techbill_demo`). Credentials live only on the VM in `/home/ubuntu/techbill/techbill-api/.env` (`.env.demo` for demo).
+- **Schema sync**: Use `npx prisma db push` (avoid `--accept-data-loss` unless intentionally reviewed) since this is a local VM DB
+- *(Note: The other Oracle VM `129.225.92.61` (`hosting`) runs Dr. Asif Clinic / ClinicFlow — keep it separate.)*
 
 ## Deploy Workflow
 1. Make changes locally
 2. `git add` + `git commit` + `git push origin master`
-3. SSH to VM → `git pull origin master`
-4. `npx prisma db push --accept-data-loss` (if schema changed)
-5. `npm run build`
+3. SSH to VM → `cd /home/ubuntu/techbill && git pull origin master`
+4. `cd techbill-api && npx prisma db push` (if schema changed)
+5. `NODE_OPTIONS="--max-old-space-size=1536" npm run build`
 6. `pm2 restart electrotrack-backend`
 
 ## Reporting & Accounting Logic

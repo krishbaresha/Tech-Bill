@@ -29,7 +29,8 @@ export const RestorePointModal: React.FC<RestorePointModalProps> = ({ isOpen, on
   const [applying, setApplying] = useState(false);
   const [resetting, setResetting] = useState(false);
   const [sendingEmail, setSendingEmail] = useState(false);
-  const [savingEmail, setSavingEmail] = useState(false);
+  const [sendingCode, setSendingCode] = useState(false);
+  const [verifyingCode, setVerifyingCode] = useState(false);
   const [showResetConfirm, setShowResetConfirm] = useState(false);
   const [resetConfirmInput, setResetConfirmInput] = useState('');
   const [selectedFile, setSelectedFile] = useState<File | null>(null);
@@ -37,10 +38,14 @@ export const RestorePointModal: React.FC<RestorePointModalProps> = ({ isOpen, on
   const [error, setError] = useState<string | null>(null);
   const [success, setSuccess] = useState<string | null>(null);
 
-  // Email Recipient State
-  const [emailRecipient, setEmailRecipient] = useState<string>(() => {
-    return localStorage.getItem(`tb_backup_email_${tenantId}`) || user?.email || '';
-  });
+  // Verified Backup Email State (never prefill fake @techbill.app login emails)
+  const [connectedEmail, setConnectedEmail] = useState<string>('');
+  const [emailVerified, setEmailVerified] = useState<boolean>(false);
+  const [emailVerifiedAt, setEmailVerifiedAt] = useState<string | null>(null);
+  const [isEditingEmail, setIsEditingEmail] = useState<boolean>(true);
+  const [emailRecipient, setEmailRecipient] = useState<string>('');
+  const [otpCode, setOtpCode] = useState<string>('');
+  const [codeSent, setCodeSent] = useState<boolean>(false);
 
   // Auto Backup Schedule & Retention State
   const [backupFrequency, setBackupFrequency] = useState<string>(() => {
@@ -54,19 +59,42 @@ export const RestorePointModal: React.FC<RestorePointModalProps> = ({ isOpen, on
     if (!isOpen) return;
     const freq = localStorage.getItem(`tb_backup_freq_${tenantId}`) || 'DAILY';
     const last = localStorage.getItem(`tb_last_backup_${tenantId}`);
-    const savedLocalEmail = localStorage.getItem(`tb_backup_email_${tenantId}`) || user?.email || '';
     setBackupFrequency(freq);
     setLastAutoBackup(last);
-    setEmailRecipient(savedLocalEmail);
+    setCodeSent(false);
+    setOtpCode('');
+    setError(null);
 
-    // Fetch latest saved email from backend settings
+    // Clear any stale @techbill.app placeholder from localStorage
+    const cached = localStorage.getItem(`tb_backup_email_${tenantId}`) || '';
+    const isPlaceholder = cached.endsWith('.techbill.app') || cached.endsWith('@techbill.app');
+    if (isPlaceholder) {
+      localStorage.removeItem(`tb_backup_email_${tenantId}`);
+    }
+
+    // Fetch latest saved email & verification status from backend settings
     api.get('/settings').then((res) => {
-      if (res.data?.autoBackupEmail) {
-        setEmailRecipient(res.data.autoBackupEmail);
-        localStorage.setItem(`tb_backup_email_${tenantId}`, res.data.autoBackupEmail);
+      const saved = (res.data?.autoBackupEmail || '').trim();
+      const verified = Boolean(res.data?.autoBackupEmailVerified);
+      const verifiedAt = res.data?.autoBackupEmailVerifiedAt || null;
+      const savedIsPlaceholder = saved.endsWith('.techbill.app') || saved.endsWith('@techbill.app');
+
+      if (saved && !savedIsPlaceholder) {
+        setConnectedEmail(saved);
+        setEmailRecipient(saved);
+        setEmailVerified(verified);
+        setEmailVerifiedAt(verifiedAt);
+        setIsEditingEmail(!verified);
+        localStorage.setItem(`tb_backup_email_${tenantId}`, saved);
+      } else {
+        setConnectedEmail('');
+        setEmailRecipient('');
+        setEmailVerified(false);
+        setEmailVerifiedAt(null);
+        setIsEditingEmail(true);
       }
     }).catch(() => {});
-  }, [isOpen, tenantId, user?.email]);
+  }, [isOpen, tenantId]);
 
   const handleSaveSchedule = (freq: string) => {
     setBackupFrequency(freq);
@@ -75,25 +103,59 @@ export const RestorePointModal: React.FC<RestorePointModalProps> = ({ isOpen, on
     setTimeout(() => setSuccess(null), 3000);
   };
 
-  const handleSaveEmailRecipient = async () => {
-    if (!emailRecipient || !emailRecipient.includes('@')) {
-      setError('Please provide a valid email address.');
+  const handleSendVerificationCode = async () => {
+    const trimmed = emailRecipient.trim().toLowerCase();
+    if (!trimmed || !trimmed.includes('@')) {
+      setError('Please enter a valid Gmail or real email address.');
       return;
     }
-    setSavingEmail(true);
+    if (trimmed.endsWith('.techbill.app') || trimmed.endsWith('@techbill.app')) {
+      setError('TechBill login emails (@techbill.app) do not have an inbox. Please enter your real Gmail address.');
+      return;
+    }
+    setSendingCode(true);
     setError(null);
     setSuccess(null);
     try {
-      localStorage.setItem(`tb_backup_email_${tenantId}`, emailRecipient);
-      await api.patch('/settings', { autoBackupEmail: emailRecipient });
-      setSuccess(`✅ Backup email saved successfully: ${emailRecipient}. Automated backups will be delivered to this address.`);
-      setTimeout(() => setSuccess(null), 4000);
+      const res = await api.post('/restore-point/email/send-code', { email: trimmed });
+      setEmailRecipient(trimmed);
+      setCodeSent(true);
+      setOtpCode('');
+      setSuccess(res.data?.message || `Verification code sent to ${trimmed}. Check your inbox!`);
     } catch (err: any) {
-      localStorage.setItem(`tb_backup_email_${tenantId}`, emailRecipient);
-      setSuccess(`✅ Backup email saved locally: ${emailRecipient}`);
-      setTimeout(() => setSuccess(null), 4000);
+      setError(err?.response?.data?.message || 'Failed to send verification code.');
     } finally {
-      setSavingEmail(false);
+      setSendingCode(false);
+    }
+  };
+
+  const handleVerifyAndConnect = async () => {
+    const trimmedEmail = emailRecipient.trim().toLowerCase();
+    const trimmedCode = otpCode.trim();
+    if (!/^\d{6}$/.test(trimmedCode)) {
+      setError('Please enter the 6-digit verification code sent to your email.');
+      return;
+    }
+    setVerifyingCode(true);
+    setError(null);
+    setSuccess(null);
+    try {
+      const res = await api.post('/restore-point/email/verify-code', {
+        email: trimmedEmail,
+        code: trimmedCode,
+      });
+      setConnectedEmail(res.data?.email || trimmedEmail);
+      setEmailVerified(true);
+      setEmailVerifiedAt(res.data?.verifiedAt || new Date().toISOString());
+      setIsEditingEmail(false);
+      setCodeSent(false);
+      setOtpCode('');
+      localStorage.setItem(`tb_backup_email_${tenantId}`, res.data?.email || trimmedEmail);
+      setSuccess(res.data?.message || `Backup email verified & permanently connected: ${trimmedEmail}`);
+    } catch (err: any) {
+      setError(err?.response?.data?.message || 'Invalid or expired verification code.');
+    } finally {
+      setVerifyingCode(false);
     }
   };
 
@@ -317,46 +379,129 @@ export const RestorePointModal: React.FC<RestorePointModalProps> = ({ isOpen, on
             </div>
           </div>
 
-          {/* Email Recipient Input & Actions */}
-          <div className="border-t border-white/10 pt-3 space-y-2">
-            <label className="block text-[10px] font-bold text-sky-300 uppercase tracking-wider">
-              Auto-Backup Email Recipient:
-            </label>
-            <div className="flex flex-col sm:flex-row gap-2">
-              <input
-                type="email"
-                placeholder="owner@yourdomain.com"
-                value={emailRecipient}
-                onChange={(e) => setEmailRecipient(e.target.value)}
-                className="flex-1 bg-black/40 border border-sky-500/30 rounded-lg px-3 py-1.5 text-xs text-white outline-none focus:border-sky-400"
-              />
-              <div className="flex gap-2">
-                <button
-                  onClick={handleSaveEmailRecipient}
-                  disabled={savingEmail}
-                  className="py-1.5 px-3 bg-emerald-500/20 hover:bg-emerald-500/30 border border-emerald-500/40 text-emerald-300 font-semibold text-xs rounded-lg disabled:opacity-50 flex items-center justify-center gap-1.5 transition-all"
-                >
-                  {savingEmail ? (
-                    <RefreshCw className="w-3.5 h-3.5 animate-spin" />
-                  ) : (
-                    <Save className="w-3.5 h-3.5" />
-                  )}
-                  <span>Save Email</span>
-                </button>
-                <button
-                  onClick={handleSendEmailBackup}
-                  disabled={sendingEmail}
-                  className="py-1.5 px-3 bg-sky-500/20 hover:bg-sky-500/30 border border-sky-500/40 text-sky-300 font-semibold text-xs rounded-lg disabled:opacity-50 flex items-center justify-center gap-1.5 transition-all"
-                >
-                  {sendingEmail ? (
-                    <RefreshCw className="w-3.5 h-3.5 animate-spin" />
-                  ) : (
-                    <Mail className="w-3.5 h-3.5" />
-                  )}
-                  <span>Email Now</span>
-                </button>
-              </div>
+          {/* Verified Email Recipient & OTP Connection */}
+          <div className="border-t border-white/10 pt-3 space-y-2.5">
+            <div className="flex items-center justify-between gap-2">
+              <label className="block text-[10px] font-bold text-sky-300 uppercase tracking-wider">
+                Backup Email Delivery (Gmail / Real Inbox):
+              </label>
+              {emailVerified && connectedEmail ? (
+                <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded-full bg-emerald-500/15 border border-emerald-500/30 text-[10px] font-bold text-emerald-300">
+                  <CheckCircle2 className="w-3 h-3" />
+                  Connected & Verified
+                </span>
+              ) : (
+                <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded-full bg-amber-500/15 border border-amber-500/30 text-[10px] font-bold text-amber-300">
+                  Not Connected
+                </span>
+              )}
             </div>
+
+            {emailVerified && connectedEmail && !isEditingEmail ? (
+              <div className="bg-emerald-500/10 border border-emerald-500/25 rounded-lg p-2.5 flex flex-col sm:flex-row sm:items-center justify-between gap-2">
+                <div className="min-w-0">
+                  <p className="text-xs font-semibold text-white truncate">{connectedEmail}</p>
+                  <p className="text-[10px] text-emerald-300/80">
+                    All automated & manual backups go here permanently{emailVerifiedAt ? ` • Verified ${new Date(emailVerifiedAt).toLocaleDateString()}` : ''}.
+                  </p>
+                </div>
+                <div className="flex gap-2 shrink-0">
+                  <button
+                    onClick={() => {
+                      setIsEditingEmail(true);
+                      setCodeSent(false);
+                      setOtpCode('');
+                    }}
+                    className="py-1.5 px-2.5 bg-white/5 hover:bg-white/10 border border-white/15 text-slate-200 font-semibold text-xs rounded-lg transition-all"
+                  >
+                    Change
+                  </button>
+                  <button
+                    onClick={handleSendEmailBackup}
+                    disabled={sendingEmail}
+                    className="py-1.5 px-3 bg-sky-500/20 hover:bg-sky-500/30 border border-sky-500/40 text-sky-300 font-semibold text-xs rounded-lg disabled:opacity-50 flex items-center justify-center gap-1.5 transition-all"
+                  >
+                    {sendingEmail ? (
+                      <RefreshCw className="w-3.5 h-3.5 animate-spin" />
+                    ) : (
+                      <Mail className="w-3.5 h-3.5" />
+                    )}
+                    <span>Email Now</span>
+                  </button>
+                </div>
+              </div>
+            ) : (
+              <div className="space-y-2">
+                <div className="flex flex-col sm:flex-row gap-2">
+                  <input
+                    type="email"
+                    placeholder="Enter your Gmail (e.g. myshop@gmail.com)"
+                    value={emailRecipient}
+                    onChange={(e) => {
+                      setEmailRecipient(e.target.value);
+                      if (codeSent) {
+                        setCodeSent(false);
+                        setOtpCode('');
+                      }
+                    }}
+                    className="flex-1 bg-black/40 border border-sky-500/30 rounded-lg px-3 py-1.5 text-xs text-white outline-none focus:border-sky-400"
+                  />
+                  <div className="flex gap-2">
+                    <button
+                      onClick={handleSendVerificationCode}
+                      disabled={sendingCode}
+                      className="py-1.5 px-3 bg-sky-500/20 hover:bg-sky-500/30 border border-sky-500/40 text-sky-300 font-semibold text-xs rounded-lg disabled:opacity-50 flex items-center justify-center gap-1.5 transition-all"
+                    >
+                      {sendingCode ? (
+                        <RefreshCw className="w-3.5 h-3.5 animate-spin" />
+                      ) : (
+                        <Mail className="w-3.5 h-3.5" />
+                      )}
+                      <span>{codeSent ? 'Resend Code' : 'Send Code'}</span>
+                    </button>
+                    {emailVerified && connectedEmail && (
+                      <button
+                        onClick={() => {
+                          setEmailRecipient(connectedEmail);
+                          setIsEditingEmail(false);
+                          setCodeSent(false);
+                          setOtpCode('');
+                        }}
+                        className="py-1.5 px-2.5 bg-white/5 hover:bg-white/10 border border-white/15 text-slate-300 font-semibold text-xs rounded-lg transition-all"
+                      >
+                        Cancel
+                      </button>
+                    )}
+                  </div>
+                </div>
+
+                {codeSent && (
+                  <div className="flex flex-col sm:flex-row gap-2 bg-sky-500/10 border border-sky-500/25 rounded-lg p-2.5">
+                    <input
+                      type="text"
+                      inputMode="numeric"
+                      maxLength={6}
+                      placeholder="Enter 6-digit code from Gmail"
+                      value={otpCode}
+                      onChange={(e) => setOtpCode(e.target.value.replace(/\D/g, '').slice(0, 6))}
+                      className="flex-1 bg-black/50 border border-sky-500/40 rounded-lg px-3 py-1.5 text-xs text-white font-mono tracking-widest outline-none focus:border-sky-400"
+                    />
+                    <button
+                      onClick={handleVerifyAndConnect}
+                      disabled={verifyingCode || otpCode.length !== 6}
+                      className="py-1.5 px-3 bg-emerald-500/20 hover:bg-emerald-500/30 border border-emerald-500/40 text-emerald-300 font-semibold text-xs rounded-lg disabled:opacity-50 flex items-center justify-center gap-1.5 transition-all"
+                    >
+                      {verifyingCode ? (
+                        <RefreshCw className="w-3.5 h-3.5 animate-spin" />
+                      ) : (
+                        <Save className="w-3.5 h-3.5" />
+                      )}
+                      <span>Verify & Connect</span>
+                    </button>
+                  </div>
+                )}
+              </div>
+            )}
           </div>
 
           {lastAutoBackup && (

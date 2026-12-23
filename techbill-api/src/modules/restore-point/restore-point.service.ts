@@ -63,6 +63,229 @@ export class RestorePointService {
     }
   }
 
+  private readonly pendingEmailVerifications = new Map<
+    string,
+    { code: string; expiresAt: number; attempts: number }
+  >();
+
+  private validateBackupRecipientEmail(rawEmail?: string): string {
+    const email = (rawEmail || '').trim().toLowerCase();
+    const emailRegex = /^[^\s@]+@[^\s@]+\.[^\s@]+$/;
+    if (!email || !emailRegex.test(email)) {
+      throw new BadRequestException(
+        'Please provide a valid email address (e.g. yourshop@gmail.com).',
+      );
+    }
+    const domain = email.split('@')[1];
+    if (domain === 'techbill.app' || domain.endsWith('.techbill.app')) {
+      throw new BadRequestException(
+        'TechBill login addresses (@techbill.app) do not have an inbox. Please enter a real email such as Gmail.',
+      );
+    }
+    return email;
+  }
+
+  private getSmtpConfig() {
+    const smtpHost =
+      this.configService.get('SMTP_HOST') || process.env.SMTP_HOST;
+    const smtpPort = parseInt(
+      this.configService.get('SMTP_PORT', '465') ||
+        process.env.SMTP_PORT ||
+        '465',
+    );
+    const smtpSecure =
+      (this.configService.get('SMTP_SECURE') || process.env.SMTP_SECURE) ===
+      'true';
+    const smtpUser =
+      this.configService.get('SMTP_USER') || process.env.SMTP_USER;
+    const smtpPass =
+      this.configService.get('SMTP_PASS') || process.env.SMTP_PASS;
+    const smtpFrom =
+      this.configService.get('SMTP_FROM') ||
+      process.env.SMTP_FROM ||
+      'TechBill Vault <noreply@techbill.app>';
+
+    if (!smtpHost || !smtpUser || !smtpPass) {
+      return null;
+    }
+
+    const transporter = nodemailer.createTransport({
+      host: smtpHost,
+      port: smtpPort,
+      secure: smtpSecure,
+      auth: { user: smtpUser, pass: smtpPass },
+    });
+
+    return { transporter, smtpFrom };
+  }
+
+  /**
+   * Send a 6-digit OTP verification code to connect a real backup email (e.g. Gmail)
+   */
+  async sendBackupEmailVerificationCode(
+    tenantId: string,
+    rawEmail: string,
+  ): Promise<{ success: boolean; message: string; expiresInMinutes: number }> {
+    const email = this.validateBackupRecipientEmail(rawEmail);
+    const smtp = this.getSmtpConfig();
+    if (!smtp) {
+      throw new BadRequestException(
+        'SMTP credentials are not configured on the server.',
+      );
+    }
+
+    const tenant = await this.prisma.tenant.findUnique({
+      where: { id: tenantId },
+      select: { name: true },
+    });
+
+    const code = crypto.randomInt(100000, 1000000).toString();
+    const expiresInMinutes = 10;
+    const key = `${tenantId}:${email}`;
+    this.pendingEmailVerifications.set(key, {
+      code,
+      expiresAt: Date.now() + expiresInMinutes * 60 * 1000,
+      attempts: 0,
+    });
+
+    try {
+      await smtp.transporter.sendMail({
+        from: smtp.smtpFrom,
+        to: email,
+        subject: `🔐 TechBill Backup Email Verification Code: ${code}`,
+        html: `
+          <div style="font-family: -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, sans-serif; max-width: 520px; margin: 20px auto; background: #111827; color: #f3f4f6; border: 1px solid #1f2937; border-radius: 14px; padding: 28px;">
+            <div style="text-align: center; margin-bottom: 18px;">
+              <span style="color: #38bdf8; font-weight: 800; font-size: 13px; letter-spacing: 1px;">⚡ TECHBILL POS VAULT</span>
+              <h2 style="color: #ffffff; margin: 8px 0 4px;">Verify Your Backup Email</h2>
+              <p style="color: #94a3b8; font-size: 13px; margin: 0;">Store: <strong>${tenant?.name || 'Your Shop'}</strong></p>
+            </div>
+            <p style="color: #cbd5e1; font-size: 13px; line-height: 1.6;">
+              Enter this 6-digit verification code in TechBill POS to permanently connect <strong>${email}</strong> for automated daily backups:
+            </p>
+            <div style="background: #1e293b; border: 1px solid #38bdf8; border-radius: 12px; padding: 16px; text-align: center; margin: 20px 0;">
+              <span style="font-family: monospace; font-size: 32px; font-weight: 800; letter-spacing: 8px; color: #38bdf8;">${code}</span>
+            </div>
+            <p style="color: #94a3b8; font-size: 11px; margin: 0; text-align: center;">
+              This code expires in ${expiresInMinutes} minutes. If you did not request this, you can safely ignore this email.
+            </p>
+          </div>
+        `,
+      });
+
+      this.logger.log(
+        `Sent backup email verification code to ${email} for tenant ${tenantId}`,
+      );
+      return {
+        success: true,
+        message: `Verification code sent to ${email}. Please check your inbox (and spam folder).`,
+        expiresInMinutes,
+      };
+    } catch (err: any) {
+      this.pendingEmailVerifications.delete(key);
+      this.logger.error(
+        `Failed to send backup verification code to ${email}: ${err.message}`,
+      );
+      throw new BadRequestException(
+        `Failed to send verification code: ${err.message}`,
+      );
+    }
+  }
+
+  /**
+   * Verify 6-digit OTP and permanently save autoBackupEmail on ShopSettings
+   */
+  async verifyAndSaveBackupEmail(
+    tenantId: string,
+    rawEmail: string,
+    rawCode: string,
+  ): Promise<{
+    success: boolean;
+    email: string;
+    verifiedAt: string;
+    message: string;
+  }> {
+    const email = this.validateBackupRecipientEmail(rawEmail);
+    const code = (rawCode || '').trim();
+    if (!/^\d{6}$/.test(code)) {
+      throw new BadRequestException(
+        'Please enter the 6-digit verification code.',
+      );
+    }
+
+    const key = `${tenantId}:${email}`;
+    const record = this.pendingEmailVerifications.get(key);
+    if (!record) {
+      throw new BadRequestException(
+        'No active verification code found for this email. Please click "Send Code" first.',
+      );
+    }
+
+    if (Date.now() > record.expiresAt) {
+      this.pendingEmailVerifications.delete(key);
+      throw new BadRequestException(
+        'Verification code has expired. Please request a new code.',
+      );
+    }
+
+    if (record.attempts >= 5) {
+      this.pendingEmailVerifications.delete(key);
+      throw new BadRequestException(
+        'Too many invalid attempts. Please request a new verification code.',
+      );
+    }
+
+    if (record.code !== code) {
+      record.attempts += 1;
+      throw new BadRequestException(
+        'Invalid verification code. Please check and try again.',
+      );
+    }
+
+    this.pendingEmailVerifications.delete(key);
+    const verifiedAt = new Date();
+
+    const existing = await this.prisma.shopSettings.findFirst({
+      where: { tenantId },
+    });
+
+    if (existing) {
+      await this.prisma.shopSettings.update({
+        where: { id: existing.id },
+        data: {
+          autoBackupEmail: email,
+          autoBackupEmailVerified: true,
+          autoBackupEmailVerifiedAt: verifiedAt,
+        },
+      });
+    } else {
+      const tenant = await this.prisma.tenant.findUnique({
+        where: { id: tenantId },
+        select: { name: true },
+      });
+      await this.prisma.shopSettings.create({
+        data: {
+          tenantId,
+          shopName: tenant?.name || 'My Shop',
+          autoBackupEmail: email,
+          autoBackupEmailVerified: true,
+          autoBackupEmailVerifiedAt: verifiedAt,
+        },
+      });
+    }
+
+    this.logger.log(
+      `Backup email ${email} verified & permanently connected for tenant ${tenantId}`,
+    );
+
+    return {
+      success: true,
+      email,
+      verifiedAt: verifiedAt.toISOString(),
+      message: `Backup email verified & permanently connected: ${email}`,
+    };
+  }
+
   /**
    * Create a full .techbill Gzip-compressed snapshot for a given tenant
    */
@@ -666,49 +889,25 @@ export class RestorePointService {
    */
   async sendRestorePointToEmail(
     tenantId: string,
-    recipientEmail: string,
+    rawRecipientEmail?: string,
   ): Promise<{ success: boolean; message: string }> {
-    if (!recipientEmail || !recipientEmail.includes('@')) {
-      throw new BadRequestException(
-        'Please provide a valid recipient email address.',
-      );
+    let targetEmail = rawRecipientEmail?.trim();
+    if (!targetEmail) {
+      const shopSetting = await this.prisma.shopSettings.findFirst({
+        where: { tenantId },
+        select: { autoBackupEmail: true },
+      });
+      targetEmail = shopSetting?.autoBackupEmail?.trim();
     }
+
+    const recipientEmail = this.validateBackupRecipientEmail(targetEmail);
 
     const { buffer, fileName, summary } =
       await this.createRestorePoint(tenantId);
 
-    const smtpHost =
-      this.configService.get('SMTP_HOST') || process.env.SMTP_HOST;
-    const smtpPort = parseInt(
-      this.configService.get('SMTP_PORT', '465') ||
-        process.env.SMTP_PORT ||
-        '465',
-    );
-    const smtpSecure =
-      (this.configService.get('SMTP_SECURE') || process.env.SMTP_SECURE) ===
-      'true';
-    const smtpUser =
-      this.configService.get('SMTP_USER') || process.env.SMTP_USER;
-    const smtpPass =
-      this.configService.get('SMTP_PASS') || process.env.SMTP_PASS;
-    const smtpFrom =
-      this.configService.get('SMTP_FROM') ||
-      process.env.SMTP_FROM ||
-      'TechBill Vault <noreply@techbill.app>';
+    const smtp = this.getSmtpConfig();
 
-    const expiresStr = (Date.now() + 7 * 24 * 60 * 60 * 1000).toString();
-    const sig = crypto
-      .createHmac('sha256', RESTORE_SECRET)
-      .update(`${tenantId}:${expiresStr}`)
-      .digest('hex');
-
-    const appUrl =
-      this.configService.get('APP_URL') ||
-      process.env.APP_URL ||
-      'http://localhost:3000';
-    const downloadUrl = `${appUrl}/public-restore/download?tenantId=${tenantId}&expires=${expiresStr}&sig=${sig}`;
-
-    if (!smtpHost || !smtpUser || !smtpPass) {
+    if (!smtp) {
       this.logger.warn('SMTP credentials missing, using vault notification');
       return {
         success: true,
@@ -717,12 +916,7 @@ export class RestorePointService {
     }
 
     try {
-      const transporter = nodemailer.createTransport({
-        host: smtpHost,
-        port: smtpPort,
-        secure: smtpSecure,
-        auth: { user: smtpUser, pass: smtpPass },
-      });
+      const { transporter, smtpFrom } = smtp;
 
       const htmlBody = `
         <!DOCTYPE html>

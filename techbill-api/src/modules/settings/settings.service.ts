@@ -64,9 +64,17 @@ export class SettingsService {
 
   async updateSettings(tenantId: string, dto: UpdateSettingsDto) {
     const settings = await this.getSettings(tenantId);
+    const data: Record<string, any> = { ...dto };
+    if (
+      dto.autoBackupEmail !== undefined &&
+      dto.autoBackupEmail !== settings.autoBackupEmail
+    ) {
+      data.autoBackupEmailVerified = false;
+      data.autoBackupEmailVerifiedAt = null;
+    }
     return this.prisma.shopSettings.update({
       where: { id: settings.id },
-      data: dto,
+      data,
     });
   }
 }
