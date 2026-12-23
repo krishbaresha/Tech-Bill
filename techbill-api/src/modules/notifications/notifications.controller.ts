@@ -2,7 +2,9 @@ import {
   Controller,
   Get,
   Patch,
+  Delete,
   Param,
+  Query,
   UseGuards,
   Req,
   HttpCode,
@@ -53,6 +55,31 @@ export class NotificationsController {
   @HttpCode(HttpStatus.OK)
   markRead(@Param('id') id: string, @Req() req: RequestWithUser) {
     return this.notificationsService.markRead(
+      id,
+      req.user.id,
+      req.user.tenantId,
+    );
+  }
+
+  @Delete('clear')
+  @Permissions('notifications.manage')
+  @HttpCode(HttpStatus.OK)
+  clearAll(
+    @Req() req: RequestWithUser,
+    @Query('onlyRead') onlyRead?: string,
+  ) {
+    return this.notificationsService.clearAll(
+      req.user.id,
+      req.user.tenantId,
+      onlyRead === 'true',
+    );
+  }
+
+  @Delete(':id')
+  @Permissions('notifications.manage')
+  @HttpCode(HttpStatus.OK)
+  deleteOne(@Param('id') id: string, @Req() req: RequestWithUser) {
+    return this.notificationsService.deleteOne(
       id,
       req.user.id,
       req.user.tenantId,

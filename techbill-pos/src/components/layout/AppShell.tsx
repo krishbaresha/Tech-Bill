@@ -1,6 +1,6 @@
 import { useState, useEffect, useRef, useCallback } from 'react';
 import { Outlet, NavLink, useNavigate } from 'react-router-dom';
-import { LogOut, Bell, ShieldAlert, Menu, Lock } from 'lucide-react';
+import { LogOut, Bell, ShieldAlert, Menu, Lock, CheckCheck, Trash2, X } from 'lucide-react';
 import { format } from 'date-fns';
 import { useAuthStore } from '../../store/auth.store';
 import { useLockStore } from '../../store/lock.store';
@@ -19,6 +19,8 @@ export default function AppShell() {
   const navigate = useNavigate();
   const [notifications, setNotifications] = useState<Notification[]>([]);
   const [bellOpen, setBellOpen] = useState(false);
+  const [notifTab, setNotifTab] = useState<'all' | 'unread'>('all');
+  const [clearingNotifs, setClearingNotifs] = useState(false);
   const [sidebarOpen, setSidebarOpen] = useState(false);
   const bellRef = useRef<HTMLDivElement>(null);
 
@@ -124,10 +126,10 @@ export default function AppShell() {
 
   const handleMarkRead = async (n: Notification) => {
     if (!n.isRead) {
-      await api.patch(`/notifications/${n.id}/read`);
       setNotifications((prev) =>
         prev.map((x) => (x.id === n.id ? { ...x, isRead: true } : x)),
       );
+      api.patch(`/notifications/${n.id}/read`).catch(() => {});
     }
     if (n.actionUrl) {
       setBellOpen(false);
@@ -136,11 +138,43 @@ export default function AppShell() {
   };
 
   const handleMarkAllRead = async () => {
-    await api.patch('/notifications/read-all');
-    setNotifications((prev) => prev.map((n) => ({ ...n, isRead: true })));
+    const prev = notifications;
+    setNotifications((list) => list.map((n) => ({ ...n, isRead: true })));
+    try {
+      await api.patch('/notifications/read-all');
+    } catch {
+      setNotifications(prev);
+    }
+  };
+
+  const handleDeleteNotification = async (e: React.MouseEvent, id: string) => {
+    e.stopPropagation();
+    const prev = notifications;
+    setNotifications((list) => list.filter((n) => n.id !== id));
+    try {
+      await api.delete(`/notifications/${id}`);
+    } catch {
+      setNotifications(prev);
+    }
+  };
+
+  const handleClearAllNotifications = async () => {
+    if (notifications.length === 0 || clearingNotifs) return;
+    const prev = notifications;
+    setClearingNotifs(true);
+    setNotifications([]);
+    try {
+      await api.delete('/notifications/clear');
+    } catch {
+      setNotifications(prev);
+    } finally {
+      setClearingNotifs(false);
+    }
   };
 
   const unreadCount = notifications.filter((n) => !n.isRead).length;
+  const visibleNotifications =
+    notifTab === 'unread' ? notifications.filter((n) => !n.isRead) : notifications;
 
   const handleLogout = async () => {
     disconnectSocket();
@@ -247,38 +281,133 @@ export default function AppShell() {
               </button>
 
               {bellOpen && (
-                <div className="fixed top-16 left-2 right-2 sm:left-auto sm:right-4 sm:w-80 lg:left-56 lg:right-auto glass-modal rounded-xl z-50 flex flex-col max-h-80 shadow-2xl overflow-hidden animate-fade-in border border-white/10">
-                  <div className="flex items-center justify-between px-3 py-2 border-b border-white/5 shrink-0 bg-white/5">
-                    <span className="text-xs font-bold text-stitch-primary font-space">Notifications</span>
-                    {unreadCount > 0 && (
-                      <button
-                        onClick={handleMarkAllRead}
-                        className="text-xs text-stitch-tertiary hover:text-stitch-tertiary/80 transition-colors"
-                      >
-                        Mark all read
-                      </button>
-                    )}
-                  </div>
-                  <div className="overflow-y-auto flex-1 divide-y divide-white/5">
-                    {notifications.length === 0 ? (
-                      <p className="text-xs text-stitch-on-surface-variant text-center py-8 font-medium">No notifications yet</p>
-                    ) : (
-                      notifications.map((n) => (
+                <div className="fixed top-14 left-3 right-3 sm:left-4 sm:right-auto sm:w-96 lg:left-60 glass-modal rounded-2xl z-50 flex flex-col max-h-[28rem] shadow-2xl overflow-hidden border border-white/15 backdrop-blur-xl transition-all duration-200">
+                  {/* Header */}
+                  <div className="px-3.5 py-2.5 border-b border-white/10 shrink-0 bg-white/[0.03] flex items-center justify-between gap-2">
+                    <div className="flex items-center gap-2">
+                      <span className="text-xs font-bold text-white font-space">Notifications</span>
+                      {unreadCount > 0 && (
+                        <span className="px-1.5 py-0.5 rounded-full bg-stitch-primary/20 text-stitch-primary text-[10px] font-bold tabular-nums">
+                          {unreadCount} new
+                        </span>
+                      )}
+                    </div>
+                    <div className="flex items-center gap-2">
+                      {unreadCount > 0 && (
                         <button
+                          type="button"
+                          onClick={handleMarkAllRead}
+                          title="Mark all as read"
+                          className="inline-flex items-center gap-1 px-2 py-1 rounded-md text-[11px] font-semibold text-stitch-tertiary hover:bg-white/5 transition-colors"
+                        >
+                          <CheckCheck size={12} />
+                          <span>Mark read</span>
+                        </button>
+                      )}
+                      {notifications.length > 0 && (
+                        <button
+                          type="button"
+                          onClick={handleClearAllNotifications}
+                          disabled={clearingNotifs}
+                          title="Clear all notifications"
+                          className="inline-flex items-center gap-1 px-2 py-1 rounded-md text-[11px] font-semibold text-stitch-on-surface-variant hover:text-stitch-error hover:bg-stitch-error/10 transition-colors disabled:opacity-40"
+                        >
+                          <Trash2 size={12} />
+                          <span>Clear</span>
+                        </button>
+                      )}
+                    </div>
+                  </div>
+
+                  {/* Filter Tabs */}
+                  {notifications.length > 0 && (
+                    <div className="px-3.5 py-1.5 border-b border-white/5 flex items-center gap-1.5 bg-black/20 shrink-0">
+                      <button
+                        type="button"
+                        onClick={() => setNotifTab('all')}
+                        className={`px-2.5 py-1 rounded-md text-[11px] font-semibold transition-colors ${
+                          notifTab === 'all'
+                            ? 'bg-white/10 text-white'
+                            : 'text-stitch-on-surface-variant hover:text-white'
+                        }`}
+                      >
+                        All ({notifications.length})
+                      </button>
+                      <button
+                        type="button"
+                        onClick={() => setNotifTab('unread')}
+                        className={`px-2.5 py-1 rounded-md text-[11px] font-semibold transition-colors ${
+                          notifTab === 'unread'
+                            ? 'bg-white/10 text-white'
+                            : 'text-stitch-on-surface-variant hover:text-white'
+                        }`}
+                      >
+                        Unread ({unreadCount})
+                      </button>
+                    </div>
+                  )}
+
+                  {/* List */}
+                  <div className="overflow-y-auto flex-1 divide-y divide-white/5">
+                    {visibleNotifications.length === 0 ? (
+                      <div className="flex flex-col items-center justify-center py-10 px-4 text-center gap-2">
+                        <div className="w-10 h-10 rounded-full bg-white/5 border border-white/10 flex items-center justify-center">
+                          <Bell size={16} className="text-stitch-on-surface-variant/50" />
+                        </div>
+                        <p className="text-xs font-semibold text-stitch-on-surface">
+                          {notifTab === 'unread' && notifications.length > 0 ? 'No unread notifications' : "You're all caught up"}
+                        </p>
+                        <p className="text-[11px] text-stitch-on-surface-variant/70">
+                          {notifTab === 'unread' && notifications.length > 0
+                            ? 'Switch to All to view previous alerts.'
+                            : 'New alerts will appear here automatically.'}
+                        </p>
+                      </div>
+                    ) : (
+                      visibleNotifications.map((n) => (
+                        <div
                           key={n.id}
                           onClick={() => handleMarkRead(n)}
-                          className={`w-full text-left px-3.5 py-3 hover:bg-white/5 transition-all ${
-                            !n.isRead ? 'bg-white/[0.02]' : ''
+                          role="button"
+                          tabIndex={0}
+                          onKeyDown={(e) => {
+                            if (e.key === 'Enter' || e.key === ' ') {
+                              e.preventDefault();
+                              void handleMarkRead(n);
+                            }
+                          }}
+                          className={`group relative w-full text-left px-3.5 py-3 hover:bg-white/[0.05] transition-colors cursor-pointer flex items-start gap-2.5 ${
+                            !n.isRead ? 'bg-stitch-primary/[0.06]' : ''
                           }`}
                         >
-                          <p className={`text-xs font-bold font-space ${!n.isRead ? 'text-white' : 'text-stitch-on-surface-variant'}`}>
-                            {n.type ?? 'Notification'}
-                          </p>
-                          <p className="text-[11px] text-stitch-on-surface-variant mt-1 leading-relaxed">{n.message}</p>
-                          <p className="text-[9px] text-stitch-on-surface-variant/60 mt-1.5 font-mono">
-                            {format(new Date(n.createdAt), 'dd MMM, h:mm a')}
-                          </p>
-                        </button>
+                          <span
+                            className={`mt-1.5 w-2 h-2 rounded-full shrink-0 transition-colors ${
+                              !n.isRead ? 'bg-stitch-primary shadow-sm shadow-stitch-primary/50' : 'bg-white/15'
+                            }`}
+                          />
+                          <div className="flex-1 min-w-0">
+                            <div className="flex items-center justify-between gap-2">
+                              <span className={`text-[11px] font-bold uppercase tracking-wider font-space truncate ${!n.isRead ? 'text-white' : 'text-stitch-on-surface-variant'}`}>
+                                {(n.type ?? 'Notification').replace(/_/g, ' ')}
+                              </span>
+                              <span className="text-[10px] text-stitch-on-surface-variant/60 font-mono shrink-0">
+                                {format(new Date(n.createdAt), 'dd MMM, h:mm a')}
+                              </span>
+                            </div>
+                            <p className="text-xs text-stitch-on-surface/85 mt-1 leading-relaxed break-words">
+                              {n.message}
+                            </p>
+                          </div>
+                          <button
+                            type="button"
+                            onClick={(e) => handleDeleteNotification(e, n.id)}
+                            aria-label="Dismiss notification"
+                            title="Dismiss"
+                            className="opacity-70 sm:opacity-0 sm:group-hover:opacity-100 p-1 rounded-md text-stitch-on-surface-variant hover:text-stitch-error hover:bg-stitch-error/10 transition-all shrink-0"
+                          >
+                            <X size={13} />
+                          </button>
+                        </div>
                       ))
                     )}
                   </div>

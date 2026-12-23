@@ -38,6 +38,26 @@ export class NotificationsService {
     return { updated: count };
   }
 
+  async deleteOne(id: string, userId: string, tenantId: string) {
+    const n = await this.prisma.notification.findFirst({
+      where: { id, userId, tenantId },
+    });
+    if (!n) throw new NotFoundException(`Notification ${id} not found`);
+    await this.prisma.notification.delete({ where: { id } });
+    return { deleted: 1 };
+  }
+
+  async clearAll(userId: string, tenantId: string, onlyRead = false) {
+    const { count } = await this.prisma.notification.deleteMany({
+      where: {
+        userId,
+        tenantId,
+        ...(onlyRead ? { isRead: true } : {}),
+      },
+    });
+    return { deleted: count };
+  }
+
   async create(
     userId: string,
     type: string,
