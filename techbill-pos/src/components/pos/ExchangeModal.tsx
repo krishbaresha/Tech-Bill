@@ -13,9 +13,11 @@ import {
 } from 'lucide-react';
 import { api } from '../../api/client';
 import { useInventoryStore } from '../../store/inventory.store';
+import { usePosStore } from '../../store/pos.store';
 import { useAuthStore } from '../../store/auth.store';
 import { useToastStore } from '../../store/toast.store';
 import type { Sale } from '../../types';
+import type { SearchProduct } from './UniversalSearch';
 
 const formatPKR = (n: number) => `₨ ${Math.abs(n).toLocaleString('en-PK')}`;
 
@@ -85,6 +87,22 @@ export default function ExchangeModal({
 
   const products = useInventoryStore((s) => s.products);
   const syncProducts = useInventoryStore((s) => s.syncProducts);
+  const dashboardProducts = usePosStore((s) => s.dashboardData?.allProducts ?? []);
+  const syncPosDashboard = usePosStore((s) => s.syncPosDashboard);
+
+  const dashboardStockMap = useMemo(() => {
+    const map = new Map<string, number>();
+    for (const p of dashboardProducts) {
+      map.set(p.id, p.inStockCount);
+    }
+    return map;
+  }, [dashboardProducts]);
+
+  const getStockCount = (p: SearchProduct): number => {
+    if (p.inStockCount !== undefined) return p.inStockCount;
+    if (p.stockCount !== undefined) return p.stockCount;
+    return dashboardStockMap.get(p.id) ?? 0;
+  };
 
   // Step 1: Original invoice lookup
   const [invoiceInput, setInvoiceInput] = useState(initialInvoiceNumber);
@@ -110,7 +128,8 @@ export default function ExchangeModal({
 
   useEffect(() => {
     void syncProducts();
-  }, [syncProducts]);
+    void syncPosDashboard();
+  }, [syncProducts, syncPosDashboard]);
 
   const performLookup = async (inv: string) => {
     const trimmed = inv.trim();
@@ -169,17 +188,18 @@ export default function ExchangeModal({
 
   const matchingProducts = useMemo(() => {
     const q = productQuery.trim().toLowerCase();
-    if (!q) return products.filter((p) => (p.inStockCount ?? 0) > 0).slice(0, 6);
+    if (!q) return products.filter((p) => getStockCount(p) > 0).slice(0, 6);
     return products
       .filter((p) => {
         const hay = `${p.name} ${p.brand ?? ''} ${p.category ?? ''}`.toLowerCase();
         return hay.includes(q);
       })
       .slice(0, 8);
-  }, [products, productQuery]);
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [products, productQuery, dashboardStockMap]);
 
   const handleAddProduct = async (product: (typeof products)[number]) => {
-    if ((product.inStockCount ?? 0) <= 0) {
+    if (getStockCount(product) <= 0) {
       toast.warning(`${product.name} is out of stock.`);
       return;
     }
@@ -565,11 +585,13 @@ export default function ExchangeModal({
 
             {/* Quick pick suggestions */}
             <div className="grid grid-cols-1 sm:grid-cols-2 gap-2 max-h-40 overflow-y-auto pr-1">
-              {matchingProducts.map((p) => (
+              {matchingProducts.map((p) => {
+                const stock = getStockCount(p);
+                return (
                 <button
                   key={p.id}
                   type="button"
-                  disabled={addingProduct === p.id || (p.inStockCount ?? 0) <= 0}
+                  disabled={addingProduct === p.id || stock <= 0}
                   onClick={() => void handleAddProduct(p)}
                   className="flex items-center justify-between gap-2 px-3 py-2 rounded-lg border border-white/5 bg-white/[0.02] hover:bg-white/[0.06] text-left transition-colors disabled:opacity-40"
                 >
@@ -578,7 +600,7 @@ export default function ExchangeModal({
                       {p.name}
                     </p>
                     <p className="text-[10px] text-stitch-on-surface-variant">
-                      {p.brand ?? 'No Brand'} · {p.inStockCount ?? 0} in stock
+                      {p.brand ?? 'No Brand'} · {stock} in stock
                     </p>
                   </div>
                   <div className="flex items-center gap-2 shrink-0">
@@ -594,7 +616,8 @@ export default function ExchangeModal({
                     </span>
                   </div>
                 </button>
-              ))}
+                );
+              })}
             </div>
 
             {/* Selected replacement list */}
