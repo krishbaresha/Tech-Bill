@@ -1,8 +1,8 @@
-import { useState } from 'react';
+import { useEffect, useState } from 'react';
 import { useForm } from 'react-hook-form';
 import { zodResolver } from '@hookform/resolvers/zod';
 import { z } from 'zod';
-import { CreditCard, AlertTriangle } from 'lucide-react';
+import { CreditCard, AlertTriangle, X } from 'lucide-react';
 import { api } from '../../api/client';
 import { useCartStore, generateIdempotencyKey } from '../../store/cart.store';
 import { queueSale } from '../../db/offline.db';
@@ -34,9 +34,25 @@ const formatPKR = (n: number) => `₨ ${n.toLocaleString('en-PK')}`;
 const inputCls = 'w-full bg-stitch-surface-container-high/50 border border-white/10 rounded-lg px-3 py-1.5 text-sm text-stitch-on-surface outline-none focus:border-stitch-primary/50 transition-colors';
 const labelCls = 'block text-[10px] font-bold text-stitch-on-surface-variant uppercase tracking-wider mb-1';
 
-export default function PaymentForm({ onSaleComplete, shopSettings }: { onSaleComplete: (sale: Sale) => void; shopSettings: ShopSettings | null }) {
+export default function PaymentForm({
+  onSaleComplete,
+  shopSettings,
+  onClose,
+}: {
+  onSaleComplete: (sale: Sale) => void;
+  shopSettings: ShopSettings | null;
+  onClose?: () => void;
+}) {
   const [submitError, setSubmitError] = useState<string | null>(null);
-  const { isOnlineOrder, setIsOnlineOrder, items } = useCartStore();
+  const {
+    isOnlineOrder,
+    setIsOnlineOrder,
+    items,
+    discountAmount: storedDiscount,
+    additionalCharges: storedAdditionalCharges,
+    setDiscountAmount: setStoredDiscount,
+    setAdditionalCharges: setStoredAdditionalCharges,
+  } = useCartStore();
   const canSellOnline = useCan('pos.online_sell') && shopSettings?.tenant?.onlineSellingEnabled;
   const { license } = useLicenseStore();
   const isDesktopLicenseReadOnly = useDesktopLicenseStore((s) => s.isReadOnly());
@@ -56,7 +72,12 @@ export default function PaymentForm({ onSaleComplete, shopSettings }: { onSaleCo
 
   const { register, handleSubmit, watch, setValue, getValues, formState: { errors, isSubmitting } } = useForm<FormData>({
     resolver: zodResolver(schema),
-    defaultValues: { paymentMethod: 'cash', discountAmount: 0, additionalCharges: 0, createdAt: defaultDate },
+    defaultValues: {
+      paymentMethod: 'cash',
+      discountAmount: storedDiscount,
+      additionalCharges: storedAdditionalCharges,
+      createdAt: defaultDate,
+    },
   });
   const [activeAddOns, setActiveAddOns] = useState<string[]>([]);
 
@@ -92,6 +113,14 @@ export default function PaymentForm({ onSaleComplete, shopSettings }: { onSaleCo
   const delivery = watch('deliveryCharge') ?? 0;
   const advance = watch('advanceAmount') ?? 0;
   const additionalCharges = watch('additionalCharges') ?? 0;
+
+  useEffect(() => {
+    setStoredDiscount(Number(discount) || 0);
+  }, [discount, setStoredDiscount]);
+
+  useEffect(() => {
+    setStoredAdditionalCharges(Number(additionalCharges) || 0);
+  }, [additionalCharges, setStoredAdditionalCharges]);
   const subtotal = items.reduce((s, i) => s + i.sellingPrice, 0);
   const total = Math.max(0, subtotal - Number(discount) + (isOnlineOrder ? Number(delivery) : 0) + Number(additionalCharges));
   const codAmount = Math.max(0, total - (isOnlineOrder ? Number(advance) : 0));
@@ -141,18 +170,30 @@ export default function PaymentForm({ onSaleComplete, shopSettings }: { onSaleCo
   };
 
   return (
-    <div className="glass-card rounded-xl p-4 space-y-4 overflow-auto max-h-full">
+    <div className="p-4 sm:p-5 space-y-4">
       <div className="flex items-center justify-between border-b border-white/5 pb-3">
         <div className="flex items-center gap-2">
           <CreditCard size={16} className="text-stitch-primary" />
           <p className="text-sm font-bold text-stitch-on-surface font-space">Payment Details</p>
         </div>
-        {canSellOnline && (
-          <label className="flex items-center gap-2 cursor-pointer">
-            <input type="checkbox" checked={isOnlineOrder} onChange={(e) => setIsOnlineOrder(e.target.checked)} className="rounded border-white/10 bg-white/5 text-indigo-500 focus:ring-indigo-500/50" />
-            <span className="text-xs font-bold text-indigo-400">Online Order</span>
-          </label>
-        )}
+        <div className="flex items-center gap-3">
+          {canSellOnline && (
+            <label className="flex items-center gap-2 cursor-pointer">
+              <input type="checkbox" checked={isOnlineOrder} onChange={(e) => setIsOnlineOrder(e.target.checked)} className="rounded border-white/10 bg-white/5 text-indigo-500 focus:ring-indigo-500/50" />
+              <span className="text-xs font-bold text-indigo-400">Online Order</span>
+            </label>
+          )}
+          {onClose && (
+            <button
+              type="button"
+              onClick={onClose}
+              aria-label="Close payment drawer"
+              className="p-1.5 rounded-lg text-stitch-on-surface-variant hover:text-white hover:bg-white/10 transition-colors"
+            >
+              <X size={16} />
+            </button>
+          )}
+        </div>
       </div>
 
       <form onSubmit={handleSubmit(onSubmit)} className="space-y-3">

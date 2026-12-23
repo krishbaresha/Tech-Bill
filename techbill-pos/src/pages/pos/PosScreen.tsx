@@ -1,5 +1,5 @@
 import { useState, useEffect, useRef, useMemo, useCallback } from 'react';
-import { ShoppingCart, Package, AlertTriangle, Layers, User, X, Plus, TrendingUp, Clock, Zap, ChevronLeft } from 'lucide-react';
+import { ShoppingCart, Package, AlertTriangle, Layers, User, X, Plus, TrendingUp, Clock, Zap } from 'lucide-react';
 import gsap from 'gsap';
 import UniversalSearch, { type SearchProduct } from '../../components/pos/UniversalSearch';
 import ProductGrid from '../../components/pos/ProductGrid';
@@ -55,12 +55,30 @@ export default function PosScreen() {
   const [completedSale, setCompletedSale] = useState<Sale | null>(null);
   const [now, setNow] = useState(new Date());
 
-  const [mobileView, setMobileView] = useState<'browse' | 'cart'>('browse');
+  const [mobileCartOpen, setMobileCartOpen] = useState(false);
+  const [checkoutOpen, setCheckoutOpen] = useState(false);
+  const [confirmClear, setConfirmClear] = useState(false);
 
   const items = useCartStore((s) => s.items);
+  const discountAmount = useCartStore((s) => s.discountAmount);
+  const additionalCharges = useCartStore((s) => s.additionalCharges);
   const addItem = useCartStore((s) => s.addItem);
   const clearCart = useCartStore((s) => s.clearCart);
   const user = useAuthStore((s) => s.user);
+
+  const cartSubtotal = useMemo(() => items.reduce((s, i) => s + i.sellingPrice, 0), [items]);
+  const cartGrandTotal = useMemo(
+    () => Math.max(0, cartSubtotal - discountAmount + additionalCharges),
+    [cartSubtotal, discountAmount, additionalCharges],
+  );
+
+  useEffect(() => {
+    if (items.length === 0) {
+      setConfirmClear(false);
+      setCheckoutOpen(false);
+      setMobileCartOpen(false);
+    }
+  }, [items.length]);
 
   const statsRef = useRef<HTMLDivElement>(null);
   const pillsRef = useRef<HTMLDivElement>(null);
@@ -325,7 +343,7 @@ export default function PosScreen() {
 
       <div className="flex-1 flex min-h-0 relative">
         {/* LEFT PANEL */}
-        <div className={`flex-1 flex flex-col min-h-0 overflow-y-auto px-3 sm:px-6 py-4 sm:py-5 gap-4 sm:gap-5 ${mobileView === 'cart' ? 'hidden lg:flex' : 'flex'}`}>
+        <div className="flex-1 flex flex-col min-h-0 overflow-y-auto px-3 sm:px-6 py-4 sm:py-5 gap-4 sm:gap-5">
           <UniversalSearch onSerialAdd={handleSerialAdd} onProductSelect={handleProductSelect} />
 
           {/* Notifications handled globally via ToastContainer */}
@@ -392,53 +410,233 @@ export default function PosScreen() {
               />
             )}
           </div>
-          {/* Mobile floating cart button */}
-          {items.length > 0 && (
-            <div className="lg:hidden fixed bottom-4 inset-x-3 z-20">
-              <button
-                onClick={() => setMobileView('cart')}
-                className="w-full flex items-center justify-between px-4 py-3 bg-stitch-primary text-stitch-on-primary rounded-xl font-bold shadow-lg text-sm"
-              >
-                <span className="flex items-center gap-2">
-                  <ShoppingCart size={16} />
-                  View Cart
-                </span>
-                <span className="tabular-nums">{items.length} {items.length === 1 ? 'item' : 'items'} · ₨ {items.reduce((s, i) => s + i.sellingPrice, 0).toLocaleString('en-PK')}</span>
-              </button>
-            </div>
-          )}
+          {/* Mobile sticky bottom bar (< 1024px) */}
+          <div className="lg:hidden fixed bottom-3 inset-x-3 z-20">
+            <button
+              type="button"
+              onClick={() => setMobileCartOpen(true)}
+              className="w-full flex items-center justify-between px-4 py-3 bg-stitch-primary text-stitch-on-primary rounded-xl font-bold shadow-lg text-sm"
+            >
+              <span className="flex items-center gap-2">
+                <ShoppingCart size={16} />
+                <span>Cart ({items.length} {items.length === 1 ? 'item' : 'items'})</span>
+              </span>
+              <span className="tabular-nums font-space">{formatPKR(cartGrandTotal)}</span>
+            </button>
+          </div>
         </div>
 
-        {/* RIGHT PANEL */}
-        <aside className={`shrink-0 border-l border-white/5 bg-stitch-surface-container/30 flex-col min-h-0 ${mobileView === 'browse' ? 'hidden lg:flex lg:w-96' : 'flex w-full lg:w-96'}`}>
-          <div className="h-14 shrink-0 px-4 sm:px-5 border-b border-white/5 flex items-center justify-between">
-            <div className="flex items-center gap-2">
-              <button
-                onClick={() => setMobileView('browse')}
-                className="lg:hidden flex items-center gap-1 text-stitch-on-surface-variant hover:text-white transition-colors mr-2"
-                aria-label="Back to products"
-              >
-                <ChevronLeft size={16} />
-              </button>
-              <ShoppingCart size={15} className="text-stitch-primary" />
+        {/* DESKTOP RIGHT PANEL (>= 1024px): fixed ~400px, 3 zones */}
+        <aside className="hidden lg:flex lg:w-[400px] shrink-0 border-l border-white/5 bg-stitch-surface-container/30 flex-col min-h-0 overflow-hidden">
+          {/* Zone 1: Fixed Header */}
+          <div className="h-14 shrink-0 px-4 border-b border-white/5 flex items-center justify-between gap-2">
+            <div className="flex items-center gap-2 min-w-0">
+              <ShoppingCart size={15} className="text-stitch-primary shrink-0" />
               <h2 className="text-sm font-bold text-stitch-on-surface font-space">Cart</h2>
+              <span className="text-[11px] font-semibold text-stitch-on-surface-variant tabular-nums">
+                ({items.length} {items.length === 1 ? 'item' : 'items'})
+              </span>
             </div>
-            <span className="text-[11px] font-semibold text-stitch-on-surface-variant uppercase tracking-wider tabular-nums">
-              {items.length} {items.length === 1 ? 'item' : 'items'}
-            </span>
-          </div>
-          <div className={`flex-1 min-h-0 ${items.length === 0 ? 'flex flex-col' : 'overflow-y-auto px-4 py-4 space-y-4'}`}>
-            {items.length === 0 ? (
-              <div className="flex-1 flex flex-col p-4"><CartTable /></div>
-            ) : (
-              <>
-                <div className="min-h-[180px]"><CartTable /></div>
-                <PaymentForm onSaleComplete={(sale: Sale) => { setCompletedSale(sale); toast.success('Invoice Generated Successfully!'); }} shopSettings={shopSettings} />
-              </>
+            {items.length > 0 && (
+              confirmClear ? (
+                <div className="flex items-center gap-1.5 text-[11px]">
+                  <span className="text-stitch-on-surface-variant">Clear?</span>
+                  <button
+                    type="button"
+                    onClick={() => { clearCart(); setConfirmClear(false); }}
+                    className="px-2 py-0.5 rounded bg-stitch-error/20 border border-stitch-error/40 text-stitch-error font-semibold hover:bg-stitch-error/30 transition-colors"
+                  >
+                    Yes
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => setConfirmClear(false)}
+                    className="px-2 py-0.5 rounded bg-white/5 border border-white/10 text-stitch-on-surface-variant hover:text-white transition-colors"
+                  >
+                    No
+                  </button>
+                </div>
+              ) : (
+                <button
+                  type="button"
+                  onClick={() => setConfirmClear(true)}
+                  className="text-xs font-semibold text-stitch-on-surface-variant hover:text-stitch-error transition-colors"
+                >
+                  Clear all
+                </button>
+              )
             )}
+          </div>
+
+          {/* Zone 2: Scrolling Item List */}
+          <div className="flex-1 min-h-0 overflow-y-auto overflow-x-hidden px-4 py-3">
+            <CartTable />
+          </div>
+
+          {/* Zone 3: Fixed Footer */}
+          <div className="shrink-0 border-t border-white/10 bg-stitch-surface-container/60 px-4 py-3.5 space-y-2.5">
+            <div className="space-y-1 text-xs">
+              <div className="flex justify-between text-stitch-on-surface-variant">
+                <span>Subtotal</span>
+                <span className="tabular-nums">{formatPKR(cartSubtotal)}</span>
+              </div>
+              <div className="flex justify-between text-stitch-on-surface-variant">
+                <span>Discount</span>
+                <span className={`tabular-nums ${discountAmount > 0 ? 'text-stitch-error' : ''}`}>
+                  {discountAmount > 0 ? `− ${formatPKR(discountAmount)}` : formatPKR(0)}
+                </span>
+              </div>
+              <div className="flex justify-between text-stitch-on-surface-variant">
+                <span>Additional Charges</span>
+                <span className="tabular-nums">{formatPKR(additionalCharges)}</span>
+              </div>
+              <div className="flex justify-between items-center pt-1.5 border-t border-white/10 text-sm font-bold text-stitch-on-surface">
+                <span className="font-space">Grand Total</span>
+                <span data-testid="pos-grand-total" className="tabular-nums font-space text-base text-stitch-primary">
+                  {formatPKR(cartGrandTotal)}
+                </span>
+              </div>
+            </div>
+            <button
+              type="button"
+              disabled={items.length === 0}
+              onClick={() => setCheckoutOpen(true)}
+              className="w-full py-2.5 px-4 rounded-xl bg-stitch-primary hover:bg-stitch-primary/90 disabled:opacity-40 disabled:cursor-not-allowed text-stitch-on-primary font-bold text-sm font-space transition-all shadow-sm"
+            >
+              Checkout
+            </button>
           </div>
         </aside>
       </div>
+
+      {/* MOBILE BOTTOM DRAWER (< 1024px) */}
+      {mobileCartOpen && (
+        <div
+          className="lg:hidden fixed inset-0 z-40 bg-black/70 backdrop-blur-sm flex items-end"
+          onClick={() => setMobileCartOpen(false)}
+        >
+          <div
+            className="w-full max-h-[88vh] rounded-t-2xl bg-stitch-surface-container border-t border-white/10 flex flex-col overflow-hidden"
+            onClick={(e) => e.stopPropagation()}
+          >
+            {/* Zone 1: Fixed Header */}
+            <div className="h-14 shrink-0 px-4 border-b border-white/5 flex items-center justify-between gap-2">
+              <div className="flex items-center gap-2 min-w-0">
+                <ShoppingCart size={15} className="text-stitch-primary shrink-0" />
+                <h2 className="text-sm font-bold text-stitch-on-surface font-space">Cart</h2>
+                <span className="text-[11px] font-semibold text-stitch-on-surface-variant tabular-nums">
+                  ({items.length} {items.length === 1 ? 'item' : 'items'})
+                </span>
+              </div>
+              <div className="flex items-center gap-3">
+                {items.length > 0 && (
+                  confirmClear ? (
+                    <div className="flex items-center gap-1.5 text-[11px]">
+                      <span className="text-stitch-on-surface-variant">Clear?</span>
+                      <button
+                        type="button"
+                        onClick={() => { clearCart(); setConfirmClear(false); }}
+                        className="px-2 py-0.5 rounded bg-stitch-error/20 border border-stitch-error/40 text-stitch-error font-semibold"
+                      >
+                        Yes
+                      </button>
+                      <button
+                        type="button"
+                        onClick={() => setConfirmClear(false)}
+                        className="px-2 py-0.5 rounded bg-white/5 border border-white/10 text-stitch-on-surface-variant"
+                      >
+                        No
+                      </button>
+                    </div>
+                  ) : (
+                    <button
+                      type="button"
+                      onClick={() => setConfirmClear(true)}
+                      className="text-xs font-semibold text-stitch-on-surface-variant hover:text-stitch-error transition-colors"
+                    >
+                      Clear all
+                    </button>
+                  )
+                )}
+                <button
+                  type="button"
+                  onClick={() => setMobileCartOpen(false)}
+                  aria-label="Close cart drawer"
+                  className="p-1.5 rounded-lg text-stitch-on-surface-variant hover:text-white hover:bg-white/10 transition-colors"
+                >
+                  <X size={16} />
+                </button>
+              </div>
+            </div>
+
+            {/* Zone 2: Scrolling Item List */}
+            <div className="flex-1 min-h-0 overflow-y-auto overflow-x-hidden px-4 py-3">
+              <CartTable />
+            </div>
+
+            {/* Zone 3: Fixed Footer */}
+            <div className="shrink-0 border-t border-white/10 bg-stitch-surface-container px-4 py-3.5 space-y-2.5">
+              <div className="space-y-1 text-xs">
+                <div className="flex justify-between text-stitch-on-surface-variant">
+                  <span>Subtotal</span>
+                  <span className="tabular-nums">{formatPKR(cartSubtotal)}</span>
+                </div>
+                <div className="flex justify-between text-stitch-on-surface-variant">
+                  <span>Discount</span>
+                  <span className={`tabular-nums ${discountAmount > 0 ? 'text-stitch-error' : ''}`}>
+                    {discountAmount > 0 ? `− ${formatPKR(discountAmount)}` : formatPKR(0)}
+                  </span>
+                </div>
+                <div className="flex justify-between text-stitch-on-surface-variant">
+                  <span>Additional Charges</span>
+                  <span className="tabular-nums">{formatPKR(additionalCharges)}</span>
+                </div>
+                <div className="flex justify-between items-center pt-1.5 border-t border-white/10 text-sm font-bold text-stitch-on-surface">
+                  <span className="font-space">Grand Total</span>
+                  <span className="tabular-nums font-space text-base text-stitch-primary">
+                    {formatPKR(cartGrandTotal)}
+                  </span>
+                </div>
+              </div>
+              <button
+                type="button"
+                disabled={items.length === 0}
+                onClick={() => {
+                  setMobileCartOpen(false);
+                  setCheckoutOpen(true);
+                }}
+                className="w-full py-2.5 px-4 rounded-xl bg-stitch-primary hover:bg-stitch-primary/90 disabled:opacity-40 disabled:cursor-not-allowed text-stitch-on-primary font-bold text-sm font-space transition-all"
+              >
+                Checkout
+              </button>
+            </div>
+          </div>
+        </div>
+      )}
+
+      {/* CHECKOUT PAYMENT SLIDE-OVER DRAWER */}
+      {checkoutOpen && (
+        <div
+          className="fixed inset-0 z-50 bg-black/70 backdrop-blur-sm flex justify-end"
+          onClick={() => setCheckoutOpen(false)}
+        >
+          <div
+            className="w-full sm:w-[440px] h-full bg-stitch-surface-container border-l border-white/10 overflow-y-auto shadow-2xl"
+            onClick={(e) => e.stopPropagation()}
+          >
+            <PaymentForm
+              onSaleComplete={(sale: Sale) => {
+                setCheckoutOpen(false);
+                setMobileCartOpen(false);
+                setCompletedSale(sale);
+                toast.success('Invoice Generated Successfully!');
+              }}
+              shopSettings={shopSettings}
+              onClose={() => setCheckoutOpen(false)}
+            />
+          </div>
+        </div>
+      )}
 
       {viewingProduct && (
         <UnitPickerSheet
