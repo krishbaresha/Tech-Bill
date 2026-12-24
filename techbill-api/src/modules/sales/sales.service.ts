@@ -219,6 +219,8 @@ export class SalesService {
 
       this.eventEmitter.emit('sale.created', {
         id: sale.id,
+        saleId: sale.id,
+        invoiceNumber: sale.invoiceNumber,
         cashierId,
         totalAmount: Number(sale.totalAmount),
         itemCount: units.length,
@@ -567,6 +569,20 @@ export class SalesService {
       },
       { maxWait: 15000, timeout: 45000 },
     );
+
+    this.eventEmitter.emit('sale.created', {
+      id: txResult.id,
+      saleId: txResult.id,
+      invoiceNumber: txResult.invoiceNumber,
+      cashierId,
+      totalAmount: Number(txResult.exchangeNetAmount),
+      itemCount: dto.newSerials.length,
+      paymentMethod: dto.paymentMethod,
+      tenantId,
+      ipAddress,
+      isOnline: false,
+      shippingStatus: txResult.shippingStatus,
+    });
 
     this.eventEmitter.emit('sale.exchange.created', {
       exchangeSaleId: txResult.id,

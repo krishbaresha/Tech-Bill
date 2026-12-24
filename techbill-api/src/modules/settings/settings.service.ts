@@ -16,6 +16,7 @@ interface UpdateSettingsDto {
   invoiceWatermarkText?: string | null;
   invoiceShowWatermark?: boolean;
   quickAddOns?: any;
+  branches?: { id: string; name: string; address: string }[];
   autoBackupEmail?: string | null;
 }
 
@@ -47,6 +48,9 @@ export class SettingsService {
             { name: 'Bag', amount: 100, enabled: true },
             { name: 'Gift Wrap', amount: 150, enabled: true },
             { name: 'Delivery', amount: 500, enabled: false },
+          ],
+          branches: [
+            { id: '1', name: 'Main Headquarters', address: 'Primary Location' },
           ],
         },
       });

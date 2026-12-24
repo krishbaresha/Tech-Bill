@@ -81,10 +81,15 @@ export class EventsGateway
     }
 
     try {
-      const payload = this.jwtService.verify<{ sub: string; role: string }>(
-        token,
-      );
+      const payload = this.jwtService.verify<{
+        sub: string;
+        role: string;
+        tenantId?: string | null;
+      }>(token);
       (client.data as Record<string, unknown>).user = payload;
+      if (payload.tenantId) {
+        void client.join(`shop_${payload.tenantId}`);
+      }
       this.logger.log(`Client connected: ${client.id} (role: ${payload.role})`);
     } catch {
       client.emit('error', 'Invalid token');
@@ -120,39 +125,48 @@ export class EventsGateway
     return { event: 'unsubscribed', room: `shop_${data.shopId}` };
   }
 
+  private emitToTenant(event: string, payload: unknown) {
+    const tenantId = (payload as { tenantId?: string } | null)?.tenantId;
+    if (tenantId) {
+      this.server.to(`shop_${tenantId}`).emit(event, payload);
+    } else {
+      this.server.emit(event, payload);
+    }
+  }
+
   @OnEvent('sale.created')
   handleSaleCreated(payload: unknown) {
-    this.server.emit('sale.created', payload);
+    this.emitToTenant('sale.created', payload);
   }
 
   @OnEvent('return.created')
   handleReturnCreated(payload: unknown) {
-    this.server.emit('return.created', payload);
+    this.emitToTenant('return.created', payload);
   }
 
   @OnEvent('return.requested')
   handleReturnRequested(payload: unknown) {
-    this.server.emit('return_requested', payload);
+    this.emitToTenant('return_requested', payload);
   }
 
   @OnEvent('stock.low')
   handleStockLow(payload: unknown) {
-    this.server.emit('stock.low', payload);
+    this.emitToTenant('stock.low', payload);
   }
 
   @OnEvent('cash.submitted')
   handleCashSubmitted(payload: unknown) {
-    this.server.emit('cash_submitted', payload);
+    this.emitToTenant('cash_submitted', payload);
   }
 
   @OnEvent('expense.created')
   handleExpenseCreated(payload: unknown) {
-    this.server.emit('expense.created', payload);
+    this.emitToTenant('expense.created', payload);
   }
 
   @OnEvent('expense.deleted')
   handleExpenseDeleted(payload: unknown) {
-    this.server.emit('expense.deleted', payload);
+    this.emitToTenant('expense.deleted', payload);
   }
 
   @OnEvent('subscription.updated')

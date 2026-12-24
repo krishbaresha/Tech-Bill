@@ -4,7 +4,7 @@ import { LogOut, Bell, ShieldAlert, Menu, Lock, CheckCheck, Trash2, X } from 'lu
 import { format } from 'date-fns';
 import { useAuthStore } from '../../store/auth.store';
 import { useLockStore } from '../../store/lock.store';
-import { disconnectSocket, socket } from '../../api/socket';
+import { connectSocket, disconnectSocket, socket } from '../../api/socket';
 import { api } from '../../api/client';
 import { getRootDomain, isMainDomain } from '../../lib/domain';
 import { isTauriApp } from '../../lib/platform';
@@ -64,6 +64,7 @@ export default function AppShell() {
   useEffect(() => {
     // Only fetch when user and accessToken are both ready
     if (user && accessToken) {
+      connectSocket(accessToken);
       void fetchLicense();
     }
   }, [user, accessToken, fetchLicense]);

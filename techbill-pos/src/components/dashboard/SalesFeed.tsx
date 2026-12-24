@@ -1,21 +1,53 @@
 import { useEffect, useState } from 'react';
 import { formatDistanceToNow } from 'date-fns';
-import { socket } from '../../api/socket';
-
-import type { WsSaleCreatedPayload } from '../../types';
-
 import { Link } from 'react-router-dom';
+import { socket } from '../../api/socket';
+import { api } from '../../api/client';
+import type { WsSaleCreatedPayload } from '../../types';
 
 interface FeedItem extends WsSaleCreatedPayload {
   timestamp: Date;
+}
+
+interface RecentSaleApi {
+  id: string;
+  invoiceNumber: string;
+  totalAmount: number | string;
+  isOnline?: boolean;
+  shippingStatus?: 'pending' | 'dispatched' | 'delivered' | 'returned';
+  createdAt: string;
+  _count?: { items: number };
 }
 
 export default function SalesFeed() {
   const [feed, setFeed] = useState<FeedItem[]>([]);
 
   useEffect(() => {
+    // Seed initial feed with recent sales so it isn't blank on load
+    api
+      .get<{ data: RecentSaleApi[] }>('/sales?page=1&limit=8')
+      .then((res) => {
+        const list = res.data.data ?? [];
+        setFeed((prev) => {
+          if (prev.length > 0) return prev;
+          return list.map((s) => ({
+            saleId: s.id,
+            invoiceNumber: s.invoiceNumber,
+            totalAmount: Number(s.totalAmount),
+            itemCount: s._count?.items ?? 1,
+            isOnline: Boolean(s.isOnline),
+            shippingStatus: s.shippingStatus ?? 'pending',
+            timestamp: new Date(s.createdAt),
+          }));
+        });
+      })
+      .catch(() => undefined);
+
     const handler = (data: WsSaleCreatedPayload) => {
-      setFeed((prev) => [{ ...data, timestamp: new Date() }, ...prev].slice(0, 20));
+      setFeed((prev) => {
+        const filtered = prev.filter((item) => item.invoiceNumber !== data.invoiceNumber);
+        return [{ ...data, timestamp: new Date() }, ...filtered].slice(0, 20);
+      });
     };
     socket.on('sale.created', handler);
     return () => {

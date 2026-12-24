@@ -272,6 +272,7 @@ model ShopSettings {
   invoiceWatermarkText      String?  @map("invoice_watermark_text") @db.VarChar(255)
   invoiceShowWatermark      Boolean  @default(false) @map("invoice_show_watermark")
   quickAddOns               Json     @default("[{\"name\": \"Bag\", \"amount\": 100, \"enabled\": true}, {\"name\": \"Gift Wrap\", \"amount\": 150, \"enabled\": true}, {\"name\": \"Delivery\", \"amount\": 500, \"enabled\": false}]") @map("quick_add_ons")
+  branches                  Json     @default("[{\"id\": \"1\", \"name\": \"Main Headquarters\", \"address\": \"Primary Location\"}]") @map("branches")
   autoBackupEmail           String?   @map("auto_backup_email") @db.VarChar(255)
   autoBackupEmailVerified   Boolean   @default(false) @map("auto_backup_email_verified")
   autoBackupEmailVerifiedAt DateTime? @map("auto_backup_email_verified_at")

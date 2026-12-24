@@ -46,6 +46,7 @@ export class SettingsController {
       invoiceWatermarkText?: string | null;
       invoiceShowWatermark?: boolean;
       quickAddOns?: { name: string; amount: number; enabled: boolean }[];
+      branches?: { id: string; name: string; address: string }[];
     },
   ) {
     return this.settingsService.updateSettings(req.user.tenantId, dto);

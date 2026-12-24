@@ -128,6 +128,7 @@ export interface ShopSettings {
   invoiceWatermarkText: string | null;
   invoiceShowWatermark: boolean;
   quickAddOns?: { name: string; amount: number; enabled: boolean }[];
+  branches?: { id: string; name: string; address: string }[];
   tenant?: {
     onlineSellingEnabled: boolean;
   };

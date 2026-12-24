@@ -51,15 +51,25 @@ export default function SettingsPage() {
   const navigate = useNavigate();
   const { plan, limits } = useFeatureGate();
 
-  const [locations, setLocations] = useState<{ id: string; name: string; address: string }[]>(() => {
-    const saved = localStorage.getItem('et-locations');
-    return saved ? JSON.parse(saved) : [{ id: '1', name: 'Main Headquarters', address: 'Plot 42, Sector 15, Karachi' }];
-  });
+  const DEFAULT_BRANCHES = [{ id: '1', name: 'Main Headquarters', address: 'Primary Location' }];
+  const [locations, setLocations] = useState<{ id: string; name: string; address: string }[]>(DEFAULT_BRANCHES);
   const [newLocName, setNewLocName] = useState('');
   const [newLocAddress, setNewLocAddress] = useState('');
   const [showUpgradeBanner, setShowUpgradeBanner] = useState(false);
 
-  const handleAddLocation = (e: React.FormEvent) => {
+  const persistBranches = async (updated: { id: string; name: string; address: string }[]) => {
+    setLocations(updated);
+    localStorage.setItem('et-locations', JSON.stringify(updated));
+    try {
+      await api.patch('/settings', { branches: updated });
+      setSuccessMsg('Branches synced across devices');
+      setTimeout(() => setSuccessMsg(''), 2500);
+    } catch {
+      setError('Saved locally, but failed to sync branches to server.');
+    }
+  };
+
+  const handleAddLocation = async (e: React.FormEvent) => {
     e.preventDefault();
     if (!newLocName.trim()) return;
 
@@ -74,18 +84,16 @@ export default function SettingsPage() {
       address: newLocAddress.trim() || 'No address specified',
     };
     const updated = [...locations, newLoc];
-    setLocations(updated);
-    localStorage.setItem('et-locations', JSON.stringify(updated));
     setNewLocName('');
     setNewLocAddress('');
     setShowUpgradeBanner(false);
+    await persistBranches(updated);
   };
 
-  const handleRemoveLocation = (id: string) => {
+  const handleRemoveLocation = async (id: string) => {
     if (locations.length <= 1) return;
     const updated = locations.filter((loc) => loc.id !== id);
-    setLocations(updated);
-    localStorage.setItem('et-locations', JSON.stringify(updated));
+    await persistBranches(updated);
   };
 
   const [loading, setLoading] = useState(false);
@@ -142,6 +150,10 @@ export default function SettingsPage() {
             { name: 'Delivery', amount: 500, enabled: false },
           ],
         });
+        if (Array.isArray(s.branches) && s.branches.length > 0) {
+          setLocations(s.branches);
+          localStorage.setItem('et-locations', JSON.stringify(s.branches));
+        }
       })
       .catch(() => setError('Failed to load settings'))
       .finally(() => setLoading(false));
@@ -182,6 +194,7 @@ export default function SettingsPage() {
         invoiceWatermarkText: form.invoiceWatermarkText || null,
         invoiceShowWatermark: form.invoiceShowWatermark,
         quickAddOns: form.quickAddOns,
+        branches: locations,
       });
       setSuccessMsg('Settings saved');
       setTimeout(() => setSuccessMsg(''), 3000);
