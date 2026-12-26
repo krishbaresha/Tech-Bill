@@ -852,6 +852,8 @@ model CreditPayment {
   creditRecordId String       @map("credit_record_id") @db.Uuid
   creditRecord   CreditRecord @relation(fields: [creditRecordId], references: [id], onDelete: Cascade)
   amount         Decimal      @db.Decimal(12, 2)
+  paymentMethod  String?      @map("payment_method") @db.VarChar(50)
+  notes          String?      @db.Text
   date           DateTime     @default(now()) @db.Timestamptz
   tenantId       String       @map("tenant_id") @db.Uuid
   tenant         Tenant       @relation(fields: [tenantId], references: [id], onDelete: Cascade)

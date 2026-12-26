@@ -14,6 +14,7 @@ import type { Request } from 'express';
 import { CreditService } from './credit.service';
 import { CreateCreditDto } from './dto/create-credit.dto';
 import { RecordPaymentDto } from './dto/record-payment.dto';
+import { SettleLedgerDto } from './dto/settle-ledger.dto';
 import { JwtAuthGuard } from '../../common/guards/jwt-auth.guard';
 import { TenantGuard } from '../../common/guards/tenant.guard';
 import { PermissionsGuard } from '../../common/guards/permissions.guard';
@@ -38,6 +39,21 @@ export class CreditController {
   @Permissions('reports.read')
   createCredit(@Body() dto: CreateCreditDto, @Req() req: RequestWithUser) {
     return this.creditService.createCredit(dto, req.user.tenantId);
+  }
+
+  @Get('ledgers')
+  @Permissions('reports.read')
+  getLedgers(
+    @Query('type') type: CreditType | undefined,
+    @Req() req: RequestWithUser,
+  ) {
+    return this.creditService.getLedgers(req.user.tenantId, type);
+  }
+
+  @Post('settle')
+  @Permissions('reports.read')
+  settleLedger(@Body() dto: SettleLedgerDto, @Req() req: RequestWithUser) {
+    return this.creditService.settleLedger(dto, req.user.tenantId);
   }
 
   @Get()
