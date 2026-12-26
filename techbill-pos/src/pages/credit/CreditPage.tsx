@@ -27,12 +27,15 @@ interface PartyRef {
 
 interface CreditPaymentItem {
   id: string;
+  settlementId: string | null;
+  transactionRef: string;
   creditRecordId: string;
   entryDescription: string | null;
   amount: number;
   paymentMethod: string | null;
   notes: string | null;
   date: string;
+  allocations?: { creditRecordId: string; entryDescription: string | null; amount: number }[];
 }
 
 interface CreditRecord {
@@ -111,6 +114,7 @@ export default function CreditPage() {
   });
 
   const containerRef = useRef<HTMLDivElement>(null);
+  const settlingRef = useRef(false);
 
   const fetchLedgers = async () => {
     try {
@@ -201,13 +205,15 @@ export default function CreditPage() {
 
   const handleSettleSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
-    if (!settleParty) return;
+    if (!settleParty || settlingRef.current) return;
     const amt = parseFloat(settleForm.amount);
     if (!amt || amt <= 0) return;
 
+    settlingRef.current = true;
     setLoading(true);
     try {
       const res = await api.post<{
+        transactionRef?: string;
         settledAmount: number;
         remainingBalance: number;
         settledEntries: { creditRecordId: string }[];
@@ -224,9 +230,7 @@ export default function CreditPage() {
       });
 
       toast.success(
-        `Settled ${formatPKR(res.data.settledAmount)} across ${res.data.settledEntries.length} ${
-          res.data.settledEntries.length === 1 ? 'entry' : 'entries'
-        }. Remaining: ${formatPKR(res.data.remainingBalance)}`,
+        `Settled ${formatPKR(res.data.settledAmount)} (${res.data.transactionRef ?? 'Recorded'}). Remaining: ${formatPKR(res.data.remainingBalance)}`,
       );
       setSettleParty(null);
       setSettleForm({ amount: '', paymentMethod: 'cash', notes: '' });
@@ -234,6 +238,7 @@ export default function CreditPage() {
     } catch (err: any) {
       toast.error(err.response?.data?.message ?? 'Failed to settle payment');
     } finally {
+      settlingRef.current = false;
       setLoading(false);
     }
   };
@@ -277,7 +282,9 @@ export default function CreditPage() {
   const flatEntries = useMemo(() => {
     return ledgers
       .filter((l) => l.type === tab)
-      .flatMap((l) => l.entries.map((e) => ({ ...e, partyName: l.name, partyPhone: l.phone })))
+      .flatMap((l) =>
+        l.entries.map((e) => ({ ...e, partyName: l.name, partyPhone: l.phone, partyLedger: l })),
+      )
       .filter((e) => {
         if (statusFilter !== 'ALL' && e.status !== statusFilter) return false;
         if (!q) return true;
@@ -684,13 +691,24 @@ export default function CreditPage() {
                         </span>
                       </td>
                       <td className="px-4 py-3 text-right">
-                        <button
-                          onClick={() => void handleDeleteEntry(r.id)}
-                          title="Delete entry"
-                          className="inline-flex items-center justify-center w-7 h-7 text-stitch-on-surface-variant hover:text-stitch-error hover:bg-stitch-error/10 border border-white/5 hover:border-stitch-error/20 rounded-lg transition-colors"
-                        >
-                          <Trash2 size={12} />
-                        </button>
+                        <div className="flex items-center justify-end gap-1.5">
+                          {r.status === 'PENDING' && (
+                            <button
+                              type="button"
+                              onClick={() => openSettleModal(r.partyLedger)}
+                              className="px-2.5 py-1 text-xs font-bold text-emerald-400 hover:text-emerald-300 bg-emerald-500/10 hover:bg-emerald-500/20 border border-emerald-500/20 rounded-lg transition-colors"
+                            >
+                              Settle
+                            </button>
+                          )}
+                          <button
+                            onClick={() => void handleDeleteEntry(r.id)}
+                            title="Delete entry"
+                            className="inline-flex items-center justify-center w-7 h-7 text-stitch-on-surface-variant hover:text-stitch-error hover:bg-stitch-error/10 border border-white/5 hover:border-stitch-error/20 rounded-lg transition-colors"
+                          >
+                            <Trash2 size={12} />
+                          </button>
+                        </div>
                       </td>
                     </tr>
                   ))
@@ -872,8 +890,11 @@ export default function CreditPage() {
                       key={p.id}
                       className="rounded-xl border border-emerald-500/20 bg-emerald-500/[0.04] p-3.5 flex items-center justify-between gap-3"
                     >
-                      <div>
-                        <div className="flex items-center gap-2">
+                      <div className="min-w-0">
+                        <div className="flex flex-wrap items-center gap-2">
+                          <span className="px-2 py-0.5 rounded bg-stitch-primary/15 text-stitch-primary font-mono text-[10px] font-bold">
+                            {p.transactionRef || `PAY-${p.id.slice(0, 8).toUpperCase()}`}
+                          </span>
                           <span className="text-xs font-mono text-stitch-on-surface-variant">
                             {new Date(p.date).toLocaleString('en-GB', {
                               day: '2-digit',
@@ -891,8 +912,20 @@ export default function CreditPage() {
                         </div>
                         <p className="text-xs text-stitch-on-surface-variant mt-1">
                           Applied to: <span className="text-white">{p.entryDescription || 'Credit Entry'}</span>
-                          {p.notes && <span className="italic text-stitch-on-surface-variant"> · "{p.notes}"</span>}
+                          {p.notes && <span className="italic text-stitch-on-surface-variant"> · &ldquo;{p.notes}&rdquo;</span>}
                         </p>
+                        {p.allocations && p.allocations.length > 1 && (
+                          <div className="mt-1.5 flex flex-wrap gap-1.5">
+                            {p.allocations.map((a) => (
+                              <span
+                                key={a.creditRecordId}
+                                className="px-2 py-0.5 rounded bg-white/5 border border-white/10 text-[10px] font-mono text-stitch-on-surface-variant"
+                              >
+                                {a.entryDescription || 'Entry'}: {formatPKR(a.amount)}
+                              </span>
+                            ))}
+                          </div>
+                        )}
                       </div>
                       <p className="text-sm font-bold font-mono text-emerald-400 tabular-nums shrink-0">
                         + {formatPKR(p.amount)}
